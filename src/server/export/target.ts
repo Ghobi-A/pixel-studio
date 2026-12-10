@@ -6,6 +6,7 @@ export interface TargetInput {
   manifest: Manifest;
   sourceFiles: readonly PackageFile[];
   selected: ReadonlySet<string>;
+  repositoryDerivedClips?: ReadonlySet<string>;
   projectName: string;
   workDir: string;
   python: string;

@@ -193,6 +193,7 @@ export async function exportHandler(ctx: HandlerContext): Promise<void> {
     manifest: pkg.manifest,
     sourceFiles: pkg.files,
     selected: new Set(request.selection),
+    repositoryDerivedClips: pkg.repositoryDerivedClips,
     projectName: project.name,
     workDir: ctx.workDir,
     python: ctx.config.python,

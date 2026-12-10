@@ -14,7 +14,7 @@ Set `API=http://127.0.0.1:3000/api/v1` and `P="$API/projects/$PROJECT"`. Paths b
 | POST | /projects | `{name}` → `{project}` with default style. |
 | GET | /projects/{projectId} | `{project,style}`. Read `project.activeStyleRevisionId` and `style.payload`. |
 | PUT | /projects/{projectId}/style | `{payload,expectedActiveStyleRevisionId}` → `{style}`. Start with the live payload, change intended fields only, and send the current style ID (nullable). This doesn't restyle old revisions. |
-| GET | /projects/{projectId}/assets | `{assets}`; optional `?family=character` (or another family). |
+| GET | /projects/{projectId}/assets | `{assets}` with optional `?family=character` (or another family). `?view=workspace` returns detailed asset entries and `tags` keyed by asset ID. |
 | POST | /projects/{projectId}/assets | `{family,kind,name}` → `{asset}`. Match the operation's exact family/kind before creating a target. |
 | GET | /projects/{projectId}/assets/{assetId} | `{asset,revisions,lineage}`. `asset.approvedRevisionId` is the current approved revision; older approved revisions can still exist. |
 | GET | /projects/{projectId}/assets/{assetId}/revisions | `{revisions}` including files, payload, status and technical report. |
@@ -31,6 +31,9 @@ Set `API=http://127.0.0.1:3000/api/v1` and `P="$API/projects/$PROJECT"`. Paths b
 | POST | /projects/{projectId}/library/remove | `{revisionId,directions?,frameIds?,partId?,eventRemap?}` → `{revision}`. Remove directions from a base, or frames/layers from a clip. Check affected first. `eventRemap` maps affected event IDs to replacement frame IDs or `null` to drop explicitly. Keeps older revisions. |
 | POST | /projects/{projectId}/library/mirror | `{revisionId,source?,confirmAsymmetric?}`. For bases supply a lateral `source` direction. Asymmetry requires `{confirmAsymmetric:{reason}}` based on explicit approval. |
 | POST | /projects/{projectId}/library/canvas | `{revisionId,margins:{left,right,top,bottom}}`; signed integer pixel margins. Moves pivots, sockets, events and layers consistently without generating art. |
+| POST | /projects/{projectId}/library/repository | `{action:"preview",source,sheets?}` scans and reports each sheet's digest and status, plus missing sources. `{action:"image",source,path}` returns the PNG. `{action:"import",source,sheet:{path,digest,manual?}}` imports a previewed sheet. `{action:"reference",clipRevisionId,frameId}` saves an approved character base using the selected frame. |
+
+For repository import, `source` is `{kind,location,directory,branch}`. Use `directory` or `git` for an absolute local path, or `github` for a public repository URL. The asset directory uses relative slash-separated paths. Leave `branch` empty for the current or default branch. Use preview `sheets:[{path,manual}]` when a PNG has no sidecar. A manual grid uses `frame_width`, `frame_height`, `columns`, `frame_count`, `anchor:[x,y]`, `direction` and `fps`.
 
 Profile fields: `id`, `name`, `transport`, optional `config`. `openrouter_images` requires `model` and `secretRef`, with optional `baseUrl`; `openai_images` requires all three. `codex_cli` uses a local `codex login`, takes optional `model`, and accepts no `baseUrl` or `secretRef`. `secretRef` is a server environment variable **name**, never its value. Don't overwrite user profiles to make a job fit. `simulated` is a reserved ID. See [transport configuration](https://github.com/alanfrigo/pixel-studio/blob/main/src/server/providers/adapters.ts) and [Codex configuration](https://github.com/alanfrigo/pixel-studio/blob/main/src/server/providers/codex-cli.ts) when setting up profiles.
 

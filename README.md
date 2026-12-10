@@ -397,6 +397,16 @@ The worker downloads each image, recovers the pixel grid, removes the background
 
 An empty mask is rejected with zero provider calls. A full mask is reported as full regeneration.
 
+### Import sprites from a folder or repository
+
+Open the project **Library**, then **Import Assets**. Enter the absolute path to a local folder or Git worktree, or the HTTPS URL of a public GitHub repository. For Git sources, specify a branch or leave it blank to use the current local branch or GitHub's default branch. Enter a relative asset directory such as `game/assets/battle/cast`.
+
+Preview the PNGs and matching JSON sidecars. Use **View sheet** to inspect a sheet and configure its grid if it has no sidecar. Select the sheets to import. The first import approves the character bases and clips. **Refresh preview** finds new, modified and missing sources. Importing modifications creates candidate revisions for review and keeps previous revisions and derivatives. Local Git reads committed files. Choose **Local directory** for working-tree changes or materialised Git LFS assets.
+
+The imported gallery plays animations and lets you save a paused frame as a character base. Approved frames also appear in the generation reference picker where you can give them identity, pose, palette or style roles. Importing, inspecting and reusing frames locally do not call a generation provider.
+
+Choose **Godot 4.3+** in Export for native scenes. The ZIP preserves original imported sheets and sidecars under `repository-sources/`. For compatible flat, side-facing, fixed-rate clips derived from imported characters, it also includes ready-to-copy PNG and JSON pairs under `godot/crestbound-drop-in/`. Extract a pair into a staging folder and register the new resource in Crestbound under a new name. The export writes only to Pixel Studio's export directory.
+
 ### Export a portable package and read it anywhere
 
 ```sh
@@ -519,6 +529,7 @@ The table lists where each feature area has behavioral checks. A server or pipel
 | **Portraits, speech and fonts** | [Portraits, stable visemes and offline speech timing](src/server/dialogue/dialogue.test.ts), [bitmap raster operations](python/tests/test_font.py), and [import, diagnose and render a bitmap atlas in Chromium](e2e/font.spec.ts). |
 | **Language and service health** | [Catalog parity](src/i18n/catalogs.test.ts), [localized errors](src/server/i18n-errors.test.ts), [diagnostics and recovery](src/app/client/health-banner.test.tsx) and [browser language persistence](e2e/studio.spec.ts). |
 | **Portable and native exports** | [Review/dependency closure and portable round trip](src/server/export/export.test.ts), [standalone reader](consumers/portable_reader/test_read_portable.py), [Tiled, Godot, Unity, Aseprite and GIF artifacts](src/server/export/native-regression.test.ts), and [native Godot runtime](src/server/export/targets/godot.test.ts). |
+| **Repository sprite import** | [Local Git discovery, grids, exact pixels, sync, frame reuse and Godot round trip](src/server/library/repository-import.test.ts), [GitHub snapshot and path restrictions](src/server/library/github-source.test.ts), [selection and manual grid controls](src/app/projects/[projectId]/animation/repository-import-panel.test.tsx), and [Library import and frame playback](e2e/repository-import.spec.ts). |
 
 Paid-model output quality and imports into editors other than Godot are not asserted by these automated checks. For changes to a feature, add the expected outcome at the narrowest layer that can verify it; also test the browser when an interaction, visual state, or recovery path is the contract.
 

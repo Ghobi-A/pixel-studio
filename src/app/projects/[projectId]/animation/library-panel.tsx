@@ -95,7 +95,7 @@ export function LibraryPanel({ projectId, data, onChanged }: { projectId: string
   );
 }
 
-function Tags({ projectId, assetId, initial, onSaved }: { projectId: string; assetId: string; initial: string[]; onSaved: () => void }) {
+export function Tags({ projectId, assetId, initial, onSaved }: { projectId: string; assetId: string; initial: string[]; onSaved: () => void }) {
   const t = useMessages(animationMessages).library;
   const c = useMessages(commonMessages);
   const [text, setText] = useState(initial.join(", "));

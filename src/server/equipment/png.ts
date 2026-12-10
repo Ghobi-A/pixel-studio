@@ -36,7 +36,7 @@ export function encodePngDeflate(img: RgbaImage): Uint8Array {
   );
 }
 
-export function decodePng(bytes: Uint8Array): RgbaImage {
+export function decodePng(bytes: Uint8Array, maxOutputLength?: number): RgbaImage {
   const buf = Buffer.from(bytes);
   let pos = 8;
   let width = 0;
@@ -62,7 +62,7 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
   }
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType as 0 | 2 | 3 | 4 | 6];
   if (!channels) throw new Error(`PNG: tipo de cor ${colorType} não suportado`);
-  const raw = inflateSync(Buffer.concat(idat));
+  const raw = inflateSync(Buffer.concat(idat), { maxOutputLength });
   const stride = width * channels;
   const out = createImage(width, height);
   let prev = Buffer.alloc(stride);

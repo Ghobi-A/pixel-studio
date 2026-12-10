@@ -19,6 +19,8 @@ import { commonMessages, labelOf } from "@/i18n/messages/common";
 import { workspaceMessages } from "@/i18n/messages/workspace";
 import { studioMessages } from "@/i18n/messages/studio";
 import { ReferenceField, type ReferenceChoice } from "./reference-field";
+import { RepositoryGallery } from "./animation/repository-gallery";
+import { RepositoryImportPanel } from "./animation/repository-import-panel";
 import "./composer.css";
 import { type PreviewBg, RevisionCompare } from "./revision-compare";
 import { StylePanel } from "./style-panel";
@@ -33,6 +35,7 @@ interface Snapshot {
   uploads: UploadView[];
   assets: { asset: AssetView; revisions: RevisionView[]; lineage: Lineage }[];
   exports: ExportView[];
+  tags: Record<string, string[]>;
 }
 
 const ACTIVE = new Set(["queued", "running"]);
@@ -43,21 +46,21 @@ export function Workspace({ projectId, view, templateId, exportProfiles }: { pro
   const base = `/projects/${projectId}`;
   const { data, error, refresh } = usePoll<Snapshot>(
     async () => {
-      const [{ style }, { jobs }, { uploads }, { assets }, { exports }] = await Promise.all([
+      const [{ style }, { jobs }, { uploads }, { assets, tags }, { exports }] = await Promise.all([
         apiFetch<{ style: { payload: { palette: { colors: { hex: string }[] }; briefLanguage: string } } | null }>(base),
         apiFetch<{ jobs: JobView[] }>(`${base}/jobs`),
         apiFetch<{ uploads: UploadView[] }>(`${base}/uploads`),
-        apiFetch<{ assets: AssetView[] }>(`${base}/assets`),
+        apiFetch<Pick<Snapshot, "assets" | "tags">>(`${base}/assets?view=workspace`),
         apiFetch<{ exports: ExportView[] }>(`${base}/exports`),
       ]);
-      const detailed = await Promise.all(assets.map((a) => apiFetch<{ asset: AssetView; revisions: RevisionView[]; lineage: Lineage }>(`${base}/assets/${a.id}`)));
       return {
         palette: style?.payload.palette.colors.map((c) => c.hex) ?? [],
         briefLanguage: style?.payload.briefLanguage === "en" ? "en" : "pt-BR",
         jobs,
         uploads,
-        assets: detailed,
+        assets,
         exports,
+        tags,
       };
     },
     { active: (s) => s.jobs.some((j) => ACTIVE.has(j.state)) || s.uploads.some((u) => u.status === "pending"), fastMs: 800, slowMs: 6000 },
@@ -119,6 +122,12 @@ export function Workspace({ projectId, view, templateId, exportProfiles }: { pro
       </div>
       {view === "library" && (
         <div id="review" className="workspace-library">
+          <RepositoryImportPanel projectId={projectId} onChanged={refresh} />
+          <RepositoryGallery projectId={projectId} onChanged={refresh} data={{
+            bases: data.assets.filter(({ asset }) => asset.family === "character" && asset.kind === "base"),
+            clips: data.assets.filter(({ asset }) => asset.family === "character" && asset.kind === "clip"),
+            tags: data.tags ?? {},
+          }} />
           <AssetsPanel projectId={projectId} assets={data.assets} palette={data.palette} onChange={refresh} />
           {approved && !pending && (
             <div className="workspace-review-next">
@@ -228,7 +237,7 @@ function GeneratePanel({
   const message = result?.formKey === formKey ? result : null;
   const refOptions = library.flatMap(({ asset, revisions }) =>
     revisions.filter((r) => r.status === "approved").flatMap((r) => r.files
-      .filter((f) => f.mime.startsWith("image/") && f.metadata.width && f.role !== "raw")
+      .filter((f) => f.mime.startsWith("image/") && f.metadata.width && f.role !== "raw" && f.role !== "source_sheet")
       .map((f) => ({
         key: f.id, source: { revisionId: r.id, fileKey: f.fileKey, fileId: f.id },
         label: `${asset.name} · r${r.number} · ${f.fileKey}`,

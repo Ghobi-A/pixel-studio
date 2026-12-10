@@ -7,6 +7,7 @@ import type { RevisionView } from "@/server/catalog/catalog";
 import { apiFetch } from "@/app/client/api";
 import { useLocale, useMessages } from "@/i18n/client";
 import { animationMessages } from "@/i18n/messages/animation";
+import { repositoryMessages } from "@/i18n/messages/repository";
 import { clipFrameLayers, errorText } from "./shared";
 
 /**
@@ -20,9 +21,13 @@ import { clipFrameLayers, errorText } from "./shared";
 
 type Bg = "checker" | "dark" | "light";
 
-export function ClipPlayer({ projectId, revision, onSaved }: { projectId: string; revision: RevisionView; onSaved: (revisionId: string) => void }) {
+export function ClipPlayer({ projectId, revision, onSaved, onReference, referenceBusy }: {
+  projectId: string; revision: RevisionView; onSaved: (revisionId: string) => void;
+  onReference?: (frameId: string) => void; referenceBusy?: boolean;
+}) {
   const am = useMessages(animationMessages);
   const t = am.clipPlayer;
+  const repository = useMessages(repositoryMessages);
   const locale = useLocale();
   const clip = revision.payload as ClipPayload;
   const frames = clipFrameLayers(projectId, revision);
@@ -159,8 +164,10 @@ export function ClipPlayer({ projectId, revision, onSaved }: { projectId: string
           <tr>
             <th>{t.frame}</th>
             {clip.frames.map((f, i) => (
-              <th key={f.frameId} className={i === current ? "current" : ""} onClick={() => (setPlaying(false), setCurrent(i))}>
-                {f.frameId}
+              <th key={f.frameId} className={i === current ? "current" : ""}>
+                <button type="button" className="secondary" onClick={() => { setPlaying(false); setCurrent(i); }}>
+                  {f.frameId}
+                </button>
               </th>
             ))}
           </tr>
@@ -195,6 +202,10 @@ export function ClipPlayer({ projectId, revision, onSaved }: { projectId: string
         <button type="button" className="secondary" disabled={!changed} onClick={() => (setDurations(clip.frames.map((f) => f.durationMs)), setPlayback(clip.playback))}>
           {t.undo}
         </button>
+        {onReference && <button type="button" className="secondary" disabled={playing || referenceBusy}
+          onClick={() => onReference(clip.frames[current]!.frameId)}>
+          {repository.saveFrame}
+        </button>}
       </div>
       {message && <p className="small">{message}</p>}
     </div>

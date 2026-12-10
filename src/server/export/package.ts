@@ -6,6 +6,7 @@ import { readPngInfo } from "@/lib/media/png";
 import { getAsset, getRevision } from "../catalog/catalog";
 import type { Db } from "../db/connection";
 import { DomainFailure } from "../errors";
+import { attachmentPath, SOURCE_METADATA, SOURCE_SHEET } from "../library/repository-attachments";
 import { inspectAudio, inspectFont, sniff } from "../media/inspect";
 import type { BlobStore } from "../storage/blob-store";
 import { slugify } from "../util";
@@ -172,6 +173,7 @@ export async function buildPortablePackage(db: Db, blobs: BlobStore, projectId: 
   const usedPaths = new Set<string>();
   const usedFileIds = new Set<string>();
   const entries: ManifestEntry[] = [];
+  const repositoryDerivedClips = new Set<string>();
   const families: Partial<Record<AssetFamily, number>> = {};
 
   for (const revisionId of closure.revisionIds) {
@@ -179,6 +181,17 @@ export async function buildPortablePackage(db: Db, blobs: BlobStore, projectId: 
     const asset = getAsset(db, projectId, rev.assetId);
     const parsed = parseRevisionPayload(asset.family, asset.kind, rev.payload);
     if (!parsed.success) throw new DomainFailure("internal", tx(`Payload de ${rev.id} não passa mais no schema`, `Payload of ${rev.id} no longer passes the schema`), { issues: parsed.issues });
+    if (asset.family === "character" && asset.kind === "clip" && rev.origin !== "import" && db.get(
+      `WITH RECURSIVE sources(id) AS (
+         SELECT :id
+         UNION
+         SELECT edge.to_revision_id FROM revision_edges edge JOIN sources ON edge.from_revision_id = sources.id
+         WHERE edge.role IN ('base', 'source') AND edge.project_id = :projectId
+       )
+       SELECT 1 FROM sources JOIN revision_files file ON file.revision_id = sources.id
+       WHERE file.role = 'source_sheet' AND file.file_key = :key LIMIT 1`,
+      { id: rev.id, projectId, key: SOURCE_SHEET },
+    )) repositoryDerivedClips.add(rev.id);
 
     const fileMap = new Map<string, string>();
     for (const ref of entryRefs(parsed.entry).files) {
@@ -205,6 +218,10 @@ export async function buildPortablePackage(db: Db, blobs: BlobStore, projectId: 
       fileMap.set(ref.fileId, fileId);
       files.push({ fileId, path, bytes: bytes.length, sha256: link.sha256, ...measured } as ManifestFile);
       contents.push({ path, bytes, compress: measured.mime.startsWith("font/") });
+    }
+    for (const key of [SOURCE_SHEET, SOURCE_METADATA] as const) {
+      const link = rev.files.find((file) => file.fileKey === key && file.role === key.replace("-", "_"));
+      if (link) contents.push({ path: attachmentPath(rev.id, key), bytes: await blobs.read(link.sha256), compress: key === SOURCE_METADATA });
     }
 
     const dependencies = db.all<{ revisionId: string; role: string }>(
@@ -243,7 +260,7 @@ export async function buildPortablePackage(db: Db, blobs: BlobStore, projectId: 
     selected: [...new Set(selected)],
     addedDependencies: closure.added,
     entries: entries.length,
-    files: files.length,
+    files: contents.length,
     totalBytes: contents.reduce((n, c) => n + c.bytes.length, 0) + manifestBytes.length,
     families,
     supports: profile.supports,
@@ -252,6 +269,7 @@ export async function buildPortablePackage(db: Db, blobs: BlobStore, projectId: 
   return {
     manifest,
     report,
+    repositoryDerivedClips,
     files: [{ path: "manifest.json", bytes: manifestBytes, compress: true }, ...contents] satisfies PackageFile[],
   };
 }

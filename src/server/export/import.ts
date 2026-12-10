@@ -5,9 +5,12 @@ import { validateManifest } from "@/domain/manifest/validate";
 import { verifyManifestFiles } from "@/domain/manifest/verify-files";
 import { readPngInfo } from "@/lib/media/png";
 import type { ZipArchive } from "@/lib/zip";
-import { type BlobRecord, createAsset, publishRevision, reviewRevision } from "../catalog/catalog";
+import { type BlobRecord, createAsset, publishRevision, reviewRevision, type PublishFile } from "../catalog/catalog";
 import type { Db } from "../db/connection";
 import { DomainFailure } from "../errors";
+import { attachmentPath, MAX_SOURCE_JSON, MAX_SOURCE_PNG, pngSize, SOURCE_METADATA, SOURCE_SHEET } from "../library/repository-attachments";
+import { sourceFailure } from "../library/repository-source";
+import { parseSheet } from "../library/sprite-sheet-adapter";
 import { inspectAudio, inspectFont } from "../media/inspect";
 import type { BlobStore } from "../storage/blob-store";
 import type { Clock } from "../util";
@@ -71,6 +74,7 @@ function measuredMetadata(mime: string, bytes: Uint8Array): Record<string, unkno
 export interface PreparedImport {
   manifest: Manifest;
   blobsByFileId: Map<string, BlobRecord>;
+  attachments?: Map<string, { files: PublishFile[]; metadata?: unknown }>;
 }
 
 /** Valida manifesto e bytes e grava os blobs (fora de transação). */
@@ -102,7 +106,30 @@ export async function preparePortableImport(deps: { blobs: BlobStore }, archive:
       metadata: { ...measuredMetadata(file.mime, bytes), importedPath: file.path },
     });
   }
-  return { manifest, blobsByFileId };
+  const attachments: NonNullable<PreparedImport["attachments"]> = new Map();
+  for (const entry of manifest.entries) {
+    if (entry.family !== "character" || (entry.kind !== "base" && entry.kind !== "clip")) continue;
+    const pngPath = attachmentPath(entry.revisionId, SOURCE_SHEET);
+    if (!archive.has(pngPath)) continue;
+    const png = archive.read(pngPath);
+    const jsonPath = attachmentPath(entry.revisionId, SOURCE_METADATA);
+    const json = archive.has(jsonPath) ? archive.read(jsonPath) : undefined;
+    if (png.length > MAX_SOURCE_PNG || (json?.length ?? 0) > MAX_SOURCE_JSON) {
+      throw sourceFailure("Source attachment exceeds the size limit.", "O anexo de origem excede o limite de tamanho.");
+    }
+    const [width, height] = pngSize(png);
+    const metadata = json ? parseSheet([width, height], Buffer.from(json)).metadata : undefined;
+    const files: PublishFile[] = [{
+      fileKey: SOURCE_SHEET, role: "source_sheet", idx: 0,
+      blob: { ...await deps.blobs.putBytes(png), mime: "image/png", modality: "raster", metadata: { width, height } },
+    }];
+    if (json) files.push({
+      fileKey: SOURCE_METADATA, role: "source_metadata", idx: 0,
+      blob: { ...await deps.blobs.putBytes(json), mime: "application/json", modality: "data", metadata: {} },
+    });
+    attachments.set(entry.revisionId, { files, metadata });
+  }
+  return { manifest, blobsByFileId, attachments };
 }
 
 /** Cria assets e publica revisões numa transação (síncrona; pode ir dentro de `queue.succeed`). */
@@ -130,14 +157,16 @@ export function commitPortableImport(
         idx,
         blob: blobsByFileId.get(fileId)!,
       }));
+      const source = prepared.attachments?.get(entry.revisionId);
       const revision = publishRevision(deps.db, deps.clock, {
         projectId,
         assetId,
         payload: remapRevisionIds(entry.payload, revisionMap),
         origin: "import",
         styleRevisionId: null,
-        files,
-        technicalReport: { importedFrom: { projectId: manifest.projectId, revisionId: entry.revisionId, profile: manifest.profile } },
+        files: source ? [...files, ...source.files] : files,
+        technicalReport: { importedFrom: { projectId: manifest.projectId, revisionId: entry.revisionId, profile: manifest.profile },
+          ...(source ? { repositoryImport: { metadata: source.metadata } } : {}) },
       });
       revisionMap.set(entry.revisionId, revision.id);
       if (opts.approve) {

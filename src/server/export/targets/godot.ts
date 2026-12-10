@@ -3,6 +3,10 @@ import type { Rect } from "@/contracts/common";
 import { objectAnchor } from "@/domain/world/map";
 import { tx } from "@/i18n/locales";
 import { DomainFailure } from "../../errors";
+import { attachmentPath, pngSize, SOURCE_METADATA, SOURCE_SHEET } from "../../library/repository-attachments";
+import { frameDuration, parseSheet } from "../../library/sprite-sheet-adapter";
+import { slugify } from "../../util";
+import { crestboundSheet } from "./crestbound-sheet";
 import type { PackageFile } from "../package";
 import type { ExportTarget, TargetInput } from "../target";
 import { godotAtlasFits, godotAtlasPages } from "./godot-tiles";
@@ -152,24 +156,42 @@ class GodotProject {
     return doc;
   }
 
+  private originalSheet(revisionId: string) {
+    const png = this.source.get(attachmentPath(revisionId, SOURCE_SHEET));
+    const json = this.source.get(attachmentPath(revisionId, SOURCE_METADATA));
+    return png && json ? parseSheet(pngSize(png), Buffer.from(json)) : undefined;
+  }
+
   still(entry: ManifestEntry, name: string, stamp: { fileId: string; rect: Rect; sourceOffset: Point }, size: Point, pivot: Point, props: string[]) {
     const { stem } = this.entries.get(entry.revisionId)!;
-    const doc = this.document(entry, nodeName(name), [`metadata/logical_size = ${veci(size)}`, `metadata/pivot = ${veci(pivot)}`, ...props]);
+    const original = entry.family === "character" && entry.kind === "base" ? this.originalSheet(entry.revisionId) : undefined;
+    const origin = original && original.direction === name && original.cell.every((value, i) => value === size[i]) &&
+      original.anchor.every((value, i) => value === pivot[i]) ? original.nativeAnchor : pivot;
+    const doc = this.document(entry, nodeName(name), [`metadata/logical_size = ${veci(size)}`, `metadata/pivot = ${origin === pivot ? veci(origin) : vec(origin)}`, ...props]);
     const [x, y] = stamp.sourceOffset;
-    this.sprite(doc, "Art", ".", stamp.fileId, stamp.rect, [x - pivot[0], y - pivot[1]]);
+    this.sprite(doc, "Art", ".", stamp.fileId, stamp.rect, [x - origin[0], y - origin[1]]);
     const path = `scenes/${stem}-${name}.tscn`;
     this.add(path, doc.serialize());
-    this.previews.push({ path, label: `${entry.name ?? entry.assetId} · ${name}`, bounds: [-pivot[0], -pivot[1], ...size] });
+    this.previews.push({ path, label: `${entry.name ?? entry.assetId} · ${name}`, bounds: [-origin[0], -origin[1], ...size] });
   }
 
   clip(entry: Entry<"character", "clip">) {
     const { stem } = this.entries.get(entry.revisionId)!;
     const clip = entry.payload;
+    const original = this.originalSheet(entry.revisionId);
+    const animationSource = original?.animations.find((animation) => animation.count === clip.frames.length &&
+      clip.frames.every((frame, index) => frame.frameId === `frame-${animation.start + index}`) &&
+      slugify(animation.name) === clip.action);
+    const nativeTiming = animationSource && clip.frames.every((frame, index) => frame.durationMs === frameDuration(animationSource.fps, index))
+      ? animationSource.fps : undefined;
+    const origin = original && original.direction === clip.direction && original.cell.every((value, i) => value === clip.logicalSize[i]) &&
+      original.anchor.every((value, i) => value === clip.pivot[i]) ? original.nativeAnchor : clip.pivot;
     const doc = this.document(entry, "Clip", [
-      `metadata/logical_size = ${veci(clip.logicalSize)}`, `metadata/pivot = ${veci(clip.pivot)}`,
+      `metadata/logical_size = ${veci(clip.logicalSize)}`, `metadata/pivot = ${origin === clip.pivot ? veci(origin) : vec(origin)}`,
       meta("playback", clip.playback), meta("events", clip.events), meta("direction", clip.direction),
+      ...(animationSource?.contact === undefined ? [] : [meta("crestbound_contact_frame", animationSource.contact)]),
     ]);
-    const [px, py] = clip.pivot;
+    const [px, py] = origin;
     const [w, h] = clip.logicalSize;
     let minX = 0, minY = 0, maxX = w, maxY = h;
     clip.frames.forEach((frame, i) => {
@@ -201,7 +223,7 @@ class GodotProject {
         keys[i]!.times.push(elapsed / 1000);
         keys[i]!.values.push(true);
       }
-      elapsed += clip.frames[i]!.durationMs;
+      elapsed += nativeTiming ? 1000 / nativeTiming : clip.frames[i]!.durationMs;
     });
     const animation = doc.sub("Animation", [
       `resource_name = ${quote(clip.action)}`, `length = ${elapsed / 1000}`, `loop_mode = ${clip.playback === "once" ? 0 : 1}`, "step = 0.001",
@@ -216,6 +238,14 @@ class GodotProject {
     const path = `scenes/${stem}.tscn`;
     this.add(path, doc.serialize());
     this.previews.push({ path, label: entry.name ?? entry.assetId, bounds: [minX - px, minY - py, maxX - minX, maxY - minY] });
+    if (!original && this.input.repositoryDerivedClips?.has(entry.revisionId)) {
+      const sheet = crestboundSheet(clip, (fileId) => this.image(fileId).bytes);
+      if (sheet) {
+        const path = `crestbound-drop-in/${slugify(entry.name ?? clip.action)}-${stem}`;
+        this.add(`${path}.png`, sheet.png);
+        this.add(`${path}.json`, `${JSON.stringify(sheet.metadata, null, 2)}\n`);
+      }
+    }
   }
 
   async tileSet(entry: TileSetEntry) {
