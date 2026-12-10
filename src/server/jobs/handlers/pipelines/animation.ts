@@ -1,7 +1,7 @@
 import { pick, tx } from "@/i18n/locales";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { type ClipPayload, type Direction, type GenerationPlan, type MotionPayload, type ReferenceSheet } from "@/contracts";
+import { type ClipPayload, type Direction, type GenerationPlan, type MotionPayload, NATIVE_ALPHA_CEILING, NATIVE_ALPHA_FLOOR, type ReferenceSheet, type SpriteProcessing } from "@/contracts";
 import { renderPoseGuide } from "@/domain/animation/pose-guide";
 import { parsePresetRevisionId } from "@/domain/animation/presets";
 import { canonicalDigest } from "@/domain/canonical-json";
@@ -180,9 +180,10 @@ export async function processNativeFrame(env: PipelineEnv, plan: GenerationPlan,
  * Folha de uma rota genérica → quadros na célula da base: grade aparente
  * (unzoom), cor-chave removida e `animation_sheet` (escala comum + apoio).
  */
-export async function processSheet(env: PipelineEnv, plan: GenerationPlan, sha256: string, dir: string, frameIds: string[]): Promise<ProcessResult> {
+export async function processSheet(env: PipelineEnv, plan: GenerationPlan, sha256: string, dir: string, frameIds: string[], processing: SpriteProcessing = processingOf(plan)): Promise<ProcessResult> {
   const sheet = sheetOf(plan)!;
   const base = await baseSize(env, plan);
+  const mode = processing.mode;
   const ingest = await python(env, path.join(dir, "ingest"), "ingest_inspect", sha256, { version: 1, limits: env.config.rasterLimits });
   if (ingest.status === "error") throw new DomainFailure("validation_failed", tx(`Resposta do provedor não é uma imagem utilizável: ${pick(ingest.message, "pt-BR")}`, `Provider response is not a usable image: ${pick(ingest.message, "en")}`), { code: ingest.code });
   let out = ingest.outputs.find((o) => o.role === "normalized")!;
@@ -198,16 +199,23 @@ export async function processSheet(env: PipelineEnv, plan: GenerationPlan, sha25
     steps.push({ operation: name, ...result.report });
   };
   const logical = [sheet.columns * sheet.cell[0], sheet.rows * sheet.cell[1]];
-  await step(
-    "unzoom",
-    {
-      version: 1,
-      minAgreement: 0.9,
-      minContentCells: Math.ceil(Math.max(logical[0]!, logical[1]!) / 2),
-      ...(key ? { ignoreKeyHue: { hueTolerance: 30, minSaturation: 96, minValue: 100 } } : {}),
-    },
-    "native",
-  );
+  if (mode === "native_detail") {
+    // Detalhe nativo: nenhuma redução de grade; a folha segue na resolução recebida até a escala comum.
+    steps.push({ operation: "unzoom", skipped: true, reason: "native_detail" });
+  } else {
+    await step(
+      "unzoom",
+      {
+        version: 1,
+        minAgreement: 0.9,
+        minContentCells: Math.ceil(Math.max(logical[0]!, logical[1]!) / 2),
+        ...(key ? { ignoreKeyHue: { hueTolerance: 30, minSaturation: 96, minValue: 100 } } : {}),
+        ...(mode === "strict_pixel_art" ? { agreementOver: "opaque" } : {}),
+        ...(processing.gridCellPx !== undefined ? { forceCell: processing.gridCellPx } : {}),
+      },
+      "native",
+    );
+  }
   if (key) {
     await step(
       "remove_background_flood",
@@ -224,7 +232,7 @@ export async function processSheet(env: PipelineEnv, plan: GenerationPlan, sha25
       { role: "candidate", sha256: current.sha256 },
       { role: "source", sha256: base.sha256 },
     ],
-    { version: 1, columns: sheet.columns, rows: sheet.rows, frameIds, cell: sheet.cell, alphaThreshold: 128, scaleTolerance: 0.15, keepHorizontalOffsets: keepHorizontal(plan) },
+    { version: 1, columns: sheet.columns, rows: sheet.rows, frameIds, cell: sheet.cell, alphaThreshold: 128, scaleTolerance: 0.15, keepHorizontalOffsets: keepHorizontal(plan), ...sheetRecipeFor(processing) },
   );
   if (sliced.status === "error") throw new DomainFailure("validation_failed", tx(`A folha não pôde ser fatiada: ${pick(sliced.message, "pt-BR")}`, `The sheet could not be sliced: ${pick(sliced.message, "en")}`), { code: sliced.code });
   warnings.push(...sliced.warnings);
@@ -246,9 +254,30 @@ export async function processSheet(env: PipelineEnv, plan: GenerationPlan, sha25
     receivedSize: ingest.report.size as [number, number],
     steps,
     warnings,
-    details: { kind: "sheet", frames, sheet: sliced.report },
+    details: { kind: "sheet", frames, sheet: sliced.report, processing },
   };
   return { processed, stored, extraBlobs };
+}
+
+/** Processing frozen in the plan; plans without it (all plans before modes existed) are `automatic`. */
+export function processingOf(plan: GenerationPlan): SpriteProcessing {
+  return ("processing" in plan.params ? (plan.params.processing as SpriteProcessing | undefined) : undefined) ?? { mode: "automatic" };
+}
+
+/** `animation_sheet` recipe keys per mode. Automatic adds nothing, so its recipe (and cache key) is unchanged. */
+export function sheetRecipeFor(processing: SpriteProcessing): Record<string, unknown> {
+  const manual = {
+    ...(processing.scale !== undefined ? { scaleOverride: processing.scale } : {}),
+    ...(processing.frameOffsets?.length ? { frameOffsets: Object.fromEntries(processing.frameOffsets.map((f) => [f.frameId, f.offset])) } : {}),
+  };
+  switch (processing.mode) {
+    case "automatic":
+      return manual;
+    case "native_detail":
+      return { resample: "smooth", alpha: { mode: "preserve", floor: processing.alphaFloor ?? NATIVE_ALPHA_FLOOR, ceiling: processing.alphaCeiling ?? NATIVE_ALPHA_CEILING }, ...manual };
+    case "strict_pixel_art":
+      return { ...(processing.paletteColors !== undefined ? { paletteColors: processing.paletteColors } : {}), ...manual };
+  }
 }
 
 /** Ciclos no lugar (andar, correr, respirar) ancoram o pé no pivô; ações únicas preservam o recuo desenhado. */
@@ -327,6 +356,7 @@ function publishClip(ctx: HandlerContext, plan: AnimationPlan, asset: AssetView,
       mode,
       strategy: sheet ? "reference_sheet" : "native",
       routeLabel: label,
+      ...(sheet ? { processing: processingOf(plan) } : {}),
       presetKey: spec.presetKey,
       baseRevisionId: base.revision.id,
       baseAssetId: base.asset.id,

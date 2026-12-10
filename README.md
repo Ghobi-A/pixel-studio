@@ -206,6 +206,14 @@ python/.venv/bin/python -I scripts/showcase-codex.py <date>
   - **4/8-direction views** with isometric direction mapping.
 - **No implicit mirroring:** a missing asymmetric direction is reported, never silently flipped.
 - **Retime frames locally** without regenerating.
+- **Sheet processing modes** (reference-sheet route), chosen before generation or during review:
+  - *Automatic*: the original grid detection, binary alpha and block-majority scaling.
+  - *Preserve native detail*: no grid reduction or palette quantisation; one Lanczos resample keeps gradients and partial alpha.
+  - *Strict pixel art*: grid measured only over drawn pixels, with an optional manual grid, a shared palette and nearest-neighbour scaling.
+  Repository-imported or high-resolution bases (over 64 px) get a *native detail* recommendation, which is never applied silently.
+- **High-resolution and rectangular sprites** (for example 256×224 battlers): custom sheet grids, cells up to 1024 px within the project raster limits, consistent ground anchoring, and the fractional repository anchor carried into Godot and the Crestbound drop-in.
+- **Prompt style:** outline, lighting, palette, detail, shading, perspective and style fidelity, plus an *HD JRPG* preset that drops the forced 1 px dark outline. The prompt follows the project's language.
+- **Non-destructive review:** the raw provider sheet stays immutable. *Compare and reprocess* shows the reference, raw and processed sheets, synchronised raw/processed frames with pivot and ground overlays, grid, scale, alpha and colour measures, and the revision history. It reprocesses with no provider call, compares native and strict previews, nudges single frames and restores any earlier revision as a new candidate.
 
 ### Worlds: textures, tilesets and maps
 - **Seamless texture generator** with numeric seam validation:
@@ -521,6 +529,7 @@ The table lists where each feature area has behavioral checks. A server or pipel
 | **Raster post-processing** | [Pipeline outputs](python/tests/test_operations.py) and [upload, process, cache and chain](src/server/jobs/local-process.test.ts). |
 | **Inpainting and comparison** | [Draw a mask on a resized canvas and inspect exact pixel differences in Chromium](e2e/inpaint.spec.ts); [native and local-composite routes](src/server/inpaint.test.ts) verify protected RGBA bytes. |
 | **Animation, views and skeletons** | [Presets, direction gaps, rigs, retiming and playback](src/server/animation/animation.test.ts) and [frame construction](python/tests/test_animation.py). |
+| **High-resolution sheets and reprocessing** | [256×224 sheets, native detail versus automatic pixels and alpha, reprocessing without a provider call, restore, prompt style and Godot/Crestbound metadata](src/server/animation/reprocess.test.ts); [processing modes, palettes and object-only grid agreement](python/tests/test_processing_modes.py); [recommendation and form cleanup](src/domain/animation/processing.test.ts); [compare, publish native detail and restore in Chromium](e2e/clip-review.spec.ts). |
 | **Character/object states and library edits** | [States, in-betweens and protected edits](src/server/animation/temporal.test.ts); [tags, mirror, resize, split and deletion](src/server/library/library.test.ts). |
 | **Textures, tilesets and maps** | [World pipeline and passages](src/server/world/world.test.ts), editor [drafts, conflicts and three projections](src/app/projects/%5BprojectId%5D/world/map-editor.test.tsx), [create, paint, undo, reopen and export a map in Chromium](e2e/world.spec.ts). |
 | **Equipment and loadouts** | [Slot conflicts, coverage, alignment, composition and offline swaps](src/server/equipment/equipment.test.ts); [equipment raster operations](python/tests/test_equipment.py). |

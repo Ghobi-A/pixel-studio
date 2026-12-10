@@ -346,6 +346,214 @@
             }
           ]
         },
+        "processing": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "automatic",
+                "native_detail",
+                "strict_pixel_art"
+              ]
+            },
+            "gridCellPx": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "paletteColors": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            },
+            "scale": {
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 16
+            },
+            "frameOffsets": {
+              "maxItems": 64,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "frameId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                  },
+                  "offset": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "frameId",
+                  "offset"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "alphaFloor": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "alphaCeiling": {
+              "type": "integer",
+              "minimum": 129,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "promptStyle": {
+          "type": "object",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "enum": [
+                "pixel_art",
+                "hd_jrpg"
+              ]
+            },
+            "outline": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "project",
+                    "match_reference",
+                    "none"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "dark": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    }
+                  },
+                  "required": [
+                    "dark"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "lighting": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "project",
+                    "match_reference"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "N",
+                    "NE",
+                    "E",
+                    "SE",
+                    "S",
+                    "SW",
+                    "W",
+                    "NW"
+                  ]
+                }
+              ]
+            },
+            "palette": {
+              "type": "string",
+              "enum": [
+                "project",
+                "match_reference",
+                "unrestricted"
+              ]
+            },
+            "detail": {
+              "type": "string",
+              "enum": [
+                "project",
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "shading": {
+              "type": "string",
+              "enum": [
+                "project",
+                "flat",
+                "simple",
+                "rich"
+              ]
+            },
+            "perspective": {
+              "type": "string",
+              "enum": [
+                "project",
+                "side",
+                "three_quarter",
+                "match_reference"
+              ]
+            },
+            "stylePreservation": {
+              "type": "string",
+              "enum": [
+                "balanced",
+                "strict"
+              ]
+            }
+          },
+          "required": [
+            "preset"
+          ],
+          "additionalProperties": false
+        },
+        "sheetGrid": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ],
+          "additionalProperties": false
+        },
         "direction": {
           "type": "string",
           "enum": [
@@ -459,6 +667,214 @@
             }
           ]
         },
+        "processing": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "automatic",
+                "native_detail",
+                "strict_pixel_art"
+              ]
+            },
+            "gridCellPx": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "paletteColors": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            },
+            "scale": {
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 16
+            },
+            "frameOffsets": {
+              "maxItems": 64,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "frameId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                  },
+                  "offset": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "frameId",
+                  "offset"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "alphaFloor": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "alphaCeiling": {
+              "type": "integer",
+              "minimum": 129,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "promptStyle": {
+          "type": "object",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "enum": [
+                "pixel_art",
+                "hd_jrpg"
+              ]
+            },
+            "outline": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "project",
+                    "match_reference",
+                    "none"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "dark": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    }
+                  },
+                  "required": [
+                    "dark"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "lighting": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "project",
+                    "match_reference"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "N",
+                    "NE",
+                    "E",
+                    "SE",
+                    "S",
+                    "SW",
+                    "W",
+                    "NW"
+                  ]
+                }
+              ]
+            },
+            "palette": {
+              "type": "string",
+              "enum": [
+                "project",
+                "match_reference",
+                "unrestricted"
+              ]
+            },
+            "detail": {
+              "type": "string",
+              "enum": [
+                "project",
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "shading": {
+              "type": "string",
+              "enum": [
+                "project",
+                "flat",
+                "simple",
+                "rich"
+              ]
+            },
+            "perspective": {
+              "type": "string",
+              "enum": [
+                "project",
+                "side",
+                "three_quarter",
+                "match_reference"
+              ]
+            },
+            "stylePreservation": {
+              "type": "string",
+              "enum": [
+                "balanced",
+                "strict"
+              ]
+            }
+          },
+          "required": [
+            "preset"
+          ],
+          "additionalProperties": false
+        },
+        "sheetGrid": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ],
+          "additionalProperties": false
+        },
         "direction": {
           "type": "string",
           "enum": [
@@ -569,6 +985,214 @@
               "type": "null"
             }
           ]
+        },
+        "processing": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "automatic",
+                "native_detail",
+                "strict_pixel_art"
+              ]
+            },
+            "gridCellPx": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "paletteColors": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            },
+            "scale": {
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 16
+            },
+            "frameOffsets": {
+              "maxItems": 64,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "frameId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                  },
+                  "offset": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "frameId",
+                  "offset"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "alphaFloor": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "alphaCeiling": {
+              "type": "integer",
+              "minimum": 129,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "promptStyle": {
+          "type": "object",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "enum": [
+                "pixel_art",
+                "hd_jrpg"
+              ]
+            },
+            "outline": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "project",
+                    "match_reference",
+                    "none"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "dark": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8
+                    }
+                  },
+                  "required": [
+                    "dark"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "lighting": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "project",
+                    "match_reference"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "N",
+                    "NE",
+                    "E",
+                    "SE",
+                    "S",
+                    "SW",
+                    "W",
+                    "NW"
+                  ]
+                }
+              ]
+            },
+            "palette": {
+              "type": "string",
+              "enum": [
+                "project",
+                "match_reference",
+                "unrestricted"
+              ]
+            },
+            "detail": {
+              "type": "string",
+              "enum": [
+                "project",
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "shading": {
+              "type": "string",
+              "enum": [
+                "project",
+                "flat",
+                "simple",
+                "rich"
+              ]
+            },
+            "perspective": {
+              "type": "string",
+              "enum": [
+                "project",
+                "side",
+                "three_quarter",
+                "match_reference"
+              ]
+            },
+            "stylePreservation": {
+              "type": "string",
+              "enum": [
+                "balanced",
+                "strict"
+              ]
+            }
+          },
+          "required": [
+            "preset"
+          ],
+          "additionalProperties": false
+        },
+        "sheetGrid": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ],
+          "additionalProperties": false
         },
         "motionRevisionId": {
           "type": "string",

@@ -14,6 +14,10 @@ import { animationMessages } from "@/i18n/messages/animation";
 import { studioMessages } from "@/i18n/messages/studio";
 import { commonMessages, labelOf } from "@/i18n/messages/common";
 import { ClipPlayer } from "./clip-player";
+import { ClipReview } from "./clip-review";
+import { cleanProcessing, ProcessingFields, PromptStyleFields, SheetGridFields } from "./processing-fields";
+import { type ProcessingRecommendation, recommendProcessing } from "@/domain/animation/processing";
+import type { PromptStyleInput, SpriteProcessing } from "@/contracts/sprite-processing";
 import { type AssetEntry, DIRS, errorText, estimateText, type Overview, type PlanPreview, type ProfileInfo, review, type RunResult, viewUrl } from "./shared";
 import { SkeletonEditor } from "./skeleton-editor";
 import { LibraryPanel } from "./library-panel";
@@ -180,7 +184,17 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
       {base && approved && basePayload && profile && (
         <>
           {tab === "preset" && <PresetTab projectId={projectId} profile={profile} baseRevisionId={approved.id} direction={direction} hasView={hasView} run={run} />}
-          {tab === "text" && <TextTab projectId={projectId} profile={profile} baseRevisionId={approved.id} direction={direction} run={run} />}
+          {tab === "text" && (
+            <TextTab
+              key={approved.id}
+              projectId={projectId}
+              profile={profile}
+              baseRevisionId={approved.id}
+              direction={direction}
+              run={run}
+              recommendation={recommendProcessing({ payload: basePayload, technicalReport: approved.technicalReport })}
+            />
+          )}
           {tab === "skeleton" && (
             <SkeletonTab
               key={`${approved.id}:${direction}:${editorPreset ?? ""}`}
@@ -414,7 +428,7 @@ function PresetConfigForm(props: { initial: PresetConfig | null; profile: Profil
 // Texto livre
 // ---------------------------------------------------------------------------
 
-function TextTab(props: { projectId: string; profile: ProfileInfo; baseRevisionId: string; direction: Direction; run: (plan: Record<string, unknown>) => Promise<RunResult | null> }) {
+function TextTab(props: { projectId: string; profile: ProfileInfo; baseRevisionId: string; direction: Direction; run: (plan: Record<string, unknown>) => Promise<RunResult | null>; recommendation: ProcessingRecommendation }) {
   const m = useMessages(animationMessages);
   const t = m.studio.text;
   const [text, setText] = useState("");
@@ -423,7 +437,24 @@ function TextTab(props: { projectId: string; profile: ProfileInfo; baseRevisionI
   const [playback, setPlayback] = useState<ClipPayload["playback"]>("loop");
   const [preview, setPreview] = useState<PlanPreview | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const plan = { operation: "animate_text", providerProfileId: props.profile.id, baseRevisionId: props.baseRevisionId, direction: props.direction, actionText: text, durationsMs: Array(frames).fill(ms), playback };
+  // Starts at automatic (existing behaviour); the recommendation is offered, never applied silently.
+  const [processing, setProcessing] = useState<SpriteProcessing>({ mode: "automatic" });
+  const [promptStyle, setPromptStyle] = useState<PromptStyleInput | null>(null);
+  const [sheetGrid, setSheetGrid] = useState<{ columns: number; rows: number } | null>(null);
+  const sheetRoute = props.profile.routes.text && "strategy" in props.profile.routes.text && props.profile.routes.text.strategy === "reference_sheet";
+  const plan = {
+    operation: "animate_text",
+    providerProfileId: props.profile.id,
+    baseRevisionId: props.baseRevisionId,
+    direction: props.direction,
+    actionText: text,
+    durationsMs: Array(frames).fill(ms),
+    playback,
+    // Plain automatic is sent as no option at all, so the plan (and its digest) stays exactly as before.
+    ...(sheetRoute && (processing.mode !== "automatic" || Object.keys(cleanProcessing(processing)).length > 1) ? { processing: cleanProcessing(processing) } : {}),
+    ...(sheetRoute && promptStyle ? { promptStyle } : {}),
+    ...(sheetRoute && sheetGrid ? { sheetGrid } : {}),
+  };
 
   async function loadPreview() {
     setMessage(null);
@@ -466,6 +497,13 @@ function TextTab(props: { projectId: string; profile: ProfileInfo; baseRevisionI
           {m.shared.generate}
         </button>
       </div>
+      {sheetRoute && (
+        <>
+          <ProcessingFields value={processing} onChange={(p) => (setProcessing(p), setPreview(null))} recommendation={props.recommendation} compact />
+          <PromptStyleFields value={promptStyle} onChange={(v) => (setPromptStyle(v), setPreview(null))} />
+          <SheetGridFields value={sheetGrid} onChange={(v) => (setSheetGrid(v), setPreview(null))} />
+        </>
+      )}
       <p className="small muted">{t.note}</p>
       {message && <p className="small error">{message}</p>}
       {preview && <PlanBox preview={preview} />}
@@ -630,6 +668,8 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
   const own = clips.filter((c) => c.asset.name.startsWith(`${base.asset.name} · `) || c.revisions.some((r) => (r.technicalReport as { baseAssetId?: string } | null)?.baseAssetId === base.asset.id));
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Lives here, not in ClipReview: publishing selects the new revision, which remounts the review.
+  const [notice, setNotice] = useState<string | null>(null);
   const all = own.flatMap((c) => c.revisions.map((r) => ({ asset: c.asset, revision: r })));
   const current = all.find((x) => x.revision.id === selected) ?? all[0] ?? null;
   return (
@@ -640,15 +680,15 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
         <ul className="list small">
           {all.map(({ asset, revision }) => {
             const clip = revision.payload as ClipPayload;
-            const report = revision.technicalReport as { routeLabel?: TextValue; operation?: string; warnings?: TextValue[] } | null;
+            const report = revision.technicalReport as { routeLabel?: TextValue; operation?: string; warnings?: TextValue[]; processing?: SpriteProcessing } | null;
             return (
               <li key={revision.id}>
-                <button type="button" className={current?.revision.id === revision.id ? "" : "secondary"} onClick={() => setSelected(revision.id)}>
+                <button type="button" className={current?.revision.id === revision.id ? "" : "secondary"} onClick={() => (setSelected(revision.id), setNotice(null))}>
                   {asset.name} r{revision.number}
                 </button>{" "}
                 <span className={`badge state-${revision.status}`}>{labelOf(c.revisionStatus, revision.status)}</span>
                 {asset.approvedRevisionId === revision.id ? ` · ${c.revisionStatus.active}` : ""} · {m.shared.frames(clip.frames.length)} ·{" "}
-                {report?.operation === "retime" ? t.retimeLocal : report?.routeLabel ? text(report.routeLabel) : revision.origin}
+                {report?.operation === "retime" ? t.retimeLocal : report?.operation === "reprocess_animation" || report?.operation === "restore" ? `${report.operation === "restore" ? m.review.restore : m.review.reprocess}${report.processing ? ` · ${m.processing.modes[report.processing.mode]}` : ""}` : report?.routeLabel ? text(report.routeLabel) : revision.origin}
                 {(report?.warnings?.length ?? 0) > 0 && <span className="error"> · {t.warnings(report!.warnings!.length)}</span>}
               </li>
             );
@@ -657,6 +697,10 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
         {current && (
           <div>
             <ClipPlayer key={current.revision.id} projectId={projectId} revision={current.revision} onSaved={(id) => (setSelected(id), onChanged())} />
+            {current.revision.files.some((f) => f.role === "raw") && (
+              <ClipReview key={`review-${current.revision.id}`} projectId={projectId} revision={current.revision} onChanged={(id, text) => (setSelected(id), setNotice(text), onChanged())} />
+            )}
+            {notice && <p className="small" role="status">{notice}</p>}
             <div className="row" style={{ marginTop: 8 }}>
               {current.revision.status !== "approved" && (
                 <button

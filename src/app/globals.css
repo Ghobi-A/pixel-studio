@@ -650,3 +650,65 @@ pre {
   font-size: 12px;
 }
 
+
+/* Comparison workspace for generated clips: sources, raw × processed frames and synchronised players. */
+.processing-fields,
+.prompt-style-fields {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 8px 0;
+}
+
+.recommendation {
+  color: var(--accent);
+}
+
+.clip-review {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.review-sources,
+.review-frames,
+.review-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.review-sources figure,
+.review-players figure {
+  margin: 0;
+}
+
+.review-raw img {
+  max-width: min(100%, 720px);
+  height: auto;
+}
+
+.review-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: none;
+  color: inherit;
+  border: 1px solid var(--border);
+  padding: 4px;
+}
+
+.review-frame.current {
+  border-color: var(--ok);
+}
+
+.review-frame.selected {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.review-measures {
+  margin: 8px 0;
+}

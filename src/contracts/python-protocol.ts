@@ -189,6 +189,10 @@ const recipes = {
      * número de células no lado maior (ex.: metade do tamanho lógico).
      */
     minContentCells: z.number().int().min(1).max(4096).optional(),
+    /** `opaque`: agreement only where alpha ≥ 128, so a transparent background cannot validate a coarse grid. */
+    agreementOver: z.enum(["image", "opaque"]).optional(),
+    /** Manual grid from review: sample this cell size (px) from the top-left corner instead of detecting. */
+    forceCell: z.number().min(1).max(64).optional(),
   }),
   /**
    * Converte a máscara local (255 edita, 0 preserva) para a codificação de um
@@ -230,6 +234,21 @@ const recipes = {
       keepHorizontalOffsets: z.boolean(),
       /** S3: `width` = escala comum pela largura (objeto cuja altura muda, como a tampa que abre). Padrão `height`. */
       scaleBy: z.enum(["height", "width"]).optional(),
+      /** `pixel` (default): block majority / nearest neighbour. `smooth`: Lanczos on premultiplied alpha (native detail). */
+      resample: z.enum(["pixel", "smooth"]).optional(),
+      /** `binary` (default) thresholds alpha; `preserve` keeps partial alpha between floor and ceiling. */
+      alpha: z
+        .discriminatedUnion("mode", [
+          z.strictObject({ mode: z.literal("binary") }),
+          z.strictObject({ mode: z.literal("preserve"), floor: z.number().int().min(1).max(128), ceiling: z.number().int().min(129).max(255) }),
+        ])
+        .optional(),
+      /** Manual common scale (received → cell) replacing the measured one. */
+      scaleOverride: z.number().min(0.05).max(16).optional(),
+      /** Manual per-frame nudge in cell pixels, applied after ground anchoring. */
+      frameOffsets: z.record(Id, Offset).optional(),
+      /** Deliberate reduction of all frames to one shared palette of N colours. */
+      paletteColors: z.number().int().min(2).max(256).optional(),
     })
     .refine((r) => r.frameIds.length <= r.columns * r.rows, { message: "Mais quadros que células na folha" }),
   /** Animação: quadros (`layer`, na ordem) lado a lado em zoom inteiro, para revisão e relatório. */

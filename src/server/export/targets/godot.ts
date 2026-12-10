@@ -184,8 +184,12 @@ class GodotProject {
       slugify(animation.name) === clip.action);
     const nativeTiming = animationSource && clip.frames.every((frame, index) => frame.durationMs === frameDuration(animationSource.fps, index))
       ? animationSource.fps : undefined;
+    const derived = !original ? this.input.repositoryDerivedClips?.get(entry.revisionId) : undefined;
+    // A clip generated from an imported base keeps the base's fractional anchor when its pivot is that anchor rounded.
+    const derivedAnchor = derived?.anchor && derived.frame?.every((value, i) => value === clip.logicalSize[i]) &&
+      derived.anchor.every((value, i) => Math.round(value) === clip.pivot[i]) ? derived.anchor : undefined;
     const origin = original && original.direction === clip.direction && original.cell.every((value, i) => value === clip.logicalSize[i]) &&
-      original.anchor.every((value, i) => value === clip.pivot[i]) ? original.nativeAnchor : clip.pivot;
+      original.anchor.every((value, i) => value === clip.pivot[i]) ? original.nativeAnchor : derivedAnchor ?? clip.pivot;
     const doc = this.document(entry, "Clip", [
       `metadata/logical_size = ${veci(clip.logicalSize)}`, `metadata/pivot = ${origin === clip.pivot ? veci(origin) : vec(origin)}`,
       meta("playback", clip.playback), meta("events", clip.events), meta("direction", clip.direction),
@@ -239,7 +243,7 @@ class GodotProject {
     this.add(path, doc.serialize());
     this.previews.push({ path, label: entry.name ?? entry.assetId, bounds: [minX - px, minY - py, maxX - minX, maxY - minY] });
     if (!original && this.input.repositoryDerivedClips?.has(entry.revisionId)) {
-      const sheet = crestboundSheet(clip, (fileId) => this.image(fileId).bytes);
+      const sheet = crestboundSheet(clip, (fileId) => this.image(fileId).bytes, derivedAnchor);
       if (sheet) {
         const path = `crestbound-drop-in/${slugify(entry.name ?? clip.action)}-${stem}`;
         this.add(`${path}.png`, sheet.png);

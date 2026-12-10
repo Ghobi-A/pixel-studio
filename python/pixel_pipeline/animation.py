@@ -17,6 +17,17 @@ cima para baixo). Aqui:
 Entradas: `candidate` (folha já normalizada) e `source` (vista aprovada da base,
 na célula lógica). Saídas: um PNG por quadro (`frame`, chave = ID do quadro) e
 a tira horizontal (`strip`).
+
+Modos de processamento (receita):
+
+- `resample: "pixel"` (padrão) reduz por maioria de bloco e amplia por vizinho
+  mais próximo, com alfa binário — pixel art de grade exata;
+- `resample: "smooth"` + `alpha: {"mode": "preserve"}` (detalhe nativo) reamostra
+  com Lanczos sobre alfa pré-multiplicado e mantém o alfa parcial (brilho,
+  bordas suavizadas); só o "véu" abaixo de `floor` vira transparente e o matte
+  acima de `ceiling` vira opaco;
+- `scaleOverride` e `frameOffsets` são ajustes manuais da revisão;
+- `paletteColors` reduz deliberadamente todos os quadros a uma paleta comum.
 """
 
 from __future__ import annotations
@@ -43,6 +54,37 @@ def _binary(image: Image.Image, threshold: int) -> Image.Image:
     return out
 
 
+def _clean_alpha(image: Image.Image, floor: int, ceiling: int) -> tuple[Image.Image, int, int]:
+    """Alfa parcial preservado: abaixo de `floor` vira 0 (véu/ruído), a partir de `ceiling` vira 255 (matte)."""
+    alpha = image.getchannel("A")
+    hist = alpha.histogram()
+    cleared = sum(hist[1:floor])
+    solidified = sum(hist[ceiling:255])
+    alpha = alpha.point(lambda a: 0 if a < floor else 255 if a >= ceiling else a)
+    out = Image.composite(image, Image.new("RGBA", image.size, (0, 0, 0, 0)), alpha.point(lambda a: 255 if a else 0))
+    out.putalpha(alpha)
+    return out, cleared, solidified
+
+
+def _visible_colors(image: Image.Image) -> int:
+    """Cores distintas entre os pixels visíveis (alfa > 0), RGBA."""
+    colors = image.getcolors(maxcolors=image.width * image.height) or []
+    return sum(1 for _, c in colors if c[3])
+
+
+def _reduce_palette(image: Image.Image, colors: int) -> tuple[Image.Image, int]:
+    """Paleta comum de `colors` cores tirada só dos pixels visíveis; alfa intocado, sem pontilhado."""
+    alpha = image.getchannel("A")
+    visible = [p[:3] for p in image.get_flattened_data() if p[3]]
+    sample = Image.new("RGB", (max(1, len(visible)), 1))
+    sample.putdata(visible or [(0, 0, 0)])
+    palette = sample.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    mapped = image.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE).convert("RGBA")
+    mapped = Image.composite(mapped, Image.new("RGBA", image.size, (0, 0, 0, 0)), alpha.point(lambda a: 255 if a else 0))
+    mapped.putalpha(alpha)
+    return mapped, len(palette.getcolors() or [])
+
+
 def _feet_x(image: Image.Image, box: tuple[int, int, int, int]) -> float:
     """Centro horizontal dos pixels opacos na faixa inferior do conteúdo (o apoio)."""
     left, top, right, bottom = box
@@ -56,10 +98,13 @@ def _feet_x(image: Image.Image, box: tuple[int, int, int, int]) -> float:
     return sum(xs) / len(xs) if xs else (left + right) / 2
 
 
-def _scale(image: Image.Image, factor: float) -> Image.Image:
+def _scale(image: Image.Image, factor: float, resample: str = "pixel") -> Image.Image:
     if factor == 1:
         return image
     size = (max(1, round(image.width * factor)), max(1, round(image.height * factor)))
+    if resample == "smooth":
+        # Pillow pré-multiplica o alfa de RGBA nos filtros: bordas sem halo escuro, brilho translúcido preservado.
+        return image.resize(size, Image.Resampling.LANCZOS)
     if factor < 1:
         # Redução sem cores novas: maioria do bloco (contornos finos podem afinar; o relatório avisa).
         return _block_mode(image, size)
@@ -107,9 +152,23 @@ def animation_sheet(request: Json, workdir: Path) -> Json:
     cw, ch = recipe["cell"]
     threshold = recipe["alphaThreshold"]
     tolerance = recipe["scaleTolerance"]
+    resample = recipe.get("resample", "pixel")
+    alpha_cfg = recipe.get("alpha") or {"mode": "binary"}
+    preserve = alpha_cfg["mode"] == "preserve"
+    floor, ceiling = (alpha_cfg["floor"], alpha_cfg["ceiling"]) if preserve else (threshold, threshold)
+    nudges: dict[str, list[int]] = recipe.get("frameOffsets") or {}
     _, sheet_path = input_by_role(request, workdir, "candidate")
     _, base_path = input_by_role(request, workdir, "source")
-    sheet = _binary(load_rgba(sheet_path), threshold)
+    received = load_rgba(sheet_path)
+    alpha_report: Json = {"mode": alpha_cfg["mode"], "partialIn": sum(received.getchannel("A").histogram()[1:255])}
+    if preserve:
+        # A medida (caixa, pé, chão) usa alfa binário; os pixels publicados mantêm o alfa parcial.
+        art, cleared, solidified = _clean_alpha(received, floor, ceiling)
+        alpha_report.update(floor=floor, ceiling=ceiling, cleared=cleared, solidified=solidified)
+        sheet = _binary(art, threshold)
+    else:
+        sheet = _binary(received, threshold)
+        art = sheet
     base = _binary(load_rgba(base_path), threshold)
     if base.size != (cw, ch):
         raise PipelineError("geometry_mismatch", tx(f"A vista da base tem {base.width}×{base.height}; a célula declarada é {cw}×{ch}", f"Base view is {base.width}×{base.height}; the declared cell is {cw}×{ch}"))
@@ -139,7 +198,7 @@ def animation_sheet(request: Json, workdir: Path) -> Json:
             if box is not None:
                 warnings.append(tx(f"Célula {index + 1} da folha tem conteúdo mas não corresponde a nenhum quadro pedido (sobra na grade)", f"Sheet cell {index + 1} has content but matches no requested frame (leftover in the grid)"))
             continue
-        regions.append({"index": index, "rect": rect, "image": region, "box": box})
+        regions.append({"index": index, "rect": rect, "image": region, "art": art.crop(rect), "box": box})
 
     measured = [g for g in regions if g["box"] is not None]
     if not measured:
@@ -152,9 +211,17 @@ def animation_sheet(request: Json, workdir: Path) -> Json:
     if scale_by == "width":
         median_width = median(g["box"][2] - g["box"][0] for g in measured)
         factor = (base_box[2] - base_box[0]) / median_width if median_width else 1.0
-    resampled = abs(factor - 1) > tolerance
+    measured_factor = factor
+    override = recipe.get("scaleOverride")
+    if override is not None:
+        factor = override
+    resampled = abs(factor - 1) > (0 if override is not None else tolerance)
     if not resampled:
         factor = 1.0
+    elif resample == "smooth":
+        if factor > 1:
+            # Detalhe nativo não inventa pixels: ampliar suaviza, então a revisão é pedida.
+            warnings.append(tx(f"Folha desenhada menor que a base: ampliação comum de {factor:.3f}× por Lanczos; não há detalhe nativo a recuperar — revise", f"Sheet drawn smaller than the base: common {factor:.3f}× Lanczos enlargement; there is no native detail to recover — review it"))
     elif factor < 1:
         warnings.append(tx(f"Folha desenhada maior que a base: redução comum de {factor:.3f}× por maioria de bloco; revise contornos finos", f"Sheet drawn larger than the base: common {factor:.3f}× reduction by block majority; review thin outlines"))
     else:
@@ -176,8 +243,8 @@ def animation_sheet(request: Json, workdir: Path) -> Json:
         ground_gap[row] = min(g["gap"] for g in same)
         typical_feet[row] = median(g["feetOffset"] for g in same)
 
-    outputs: list[Json] = []
     frames: list[Json] = []
+    canvases: list[Image.Image] = []
     strip = Image.new("RGBA", (cw * len(frame_ids), ch), (0, 0, 0, 0))
     for k, g in enumerate(regions):
         frame_id = frame_ids[k]
@@ -187,16 +254,22 @@ def animation_sheet(request: Json, workdir: Path) -> Json:
             warnings.append(tx(f"Quadro {frame_id} veio vazio na folha", f"Frame {frame_id} came out empty in the sheet"))
             entry.update(empty=True, contentBox=None, offset=None, clippedPixels=0, lift=0, shift=0)
         else:
-            content = _scale(g["image"].crop(g["box"]), factor)
-            content = _binary(content, threshold)
-            local_box = content.getchannel("A").getbbox() or (0, 0, content.width, content.height)
-            feet = _feet_x(content, local_box)
+            content = _scale(g["art"].crop(g["box"]), factor, resample)
+            if preserve:
+                content = _clean_alpha(content, floor, ceiling)[0]
+                mask = _binary(content, threshold)
+            else:
+                content = _binary(content, threshold)
+                mask = content
+            local_box = mask.getchannel("A").getbbox() or (0, 0, content.width, content.height)
+            feet = _feet_x(mask, local_box)
             # Deslocamento intencional relativo ao quadro típico (salto sobe, recuo anda), na escala comum.
             row = g["index"] // cols
             lift = round((g["gap"] - ground_gap[row]) * factor)
             shift = round((g["feetOffset"] - typical_feet[row]) * factor) if keep_x else 0
-            dx = round(base_feet + shift - feet)
-            dy = base_bottom - lift - local_box[3]
+            nudge = nudges.get(frame_id, [0, 0])
+            dx = round(base_feet + shift - feet) + nudge[0]
+            dy = base_bottom - lift - local_box[3] + nudge[1]
             _paste_clipped(canvas, content, dx, dy)
             visible_in = sum(1 for a in canvas.getchannel("A").getdata() if a)
             visible_total = sum(1 for a in content.getchannel("A").getdata() if a)
@@ -211,18 +284,35 @@ def animation_sheet(request: Json, workdir: Path) -> Json:
                 lift=lift,
                 shift=shift,
             )
+            if nudge != [0, 0]:
+                entry["nudge"] = list(nudge)
         strip.alpha_composite(canvas, dest=(k * cw, 0))
-        outputs.append(write_png(workdir, canvas, f"out/frames/{k:03d}.png", "frame", key=frame_id))
+        canvases.append(canvas)
         frames.append(entry)
+    palette_report: Json | None = None
+    colors = recipe.get("paletteColors")
+    if colors is not None:
+        before = _visible_colors(strip)
+        strip, used = _reduce_palette(strip, colors)
+        palette_report = {"requested": colors, "before": before, "after": _visible_colors(strip), "paletteSize": used}
+        canvases = [strip.crop((k * cw, 0, (k + 1) * cw, ch)) for k in range(len(canvases))]
+    outputs = [write_png(workdir, canvas, f"out/frames/{k:03d}.png", "frame", key=frame_ids[k]) for k, canvas in enumerate(canvases)]
     outputs.append(write_png(workdir, strip, "out/strip.png", "strip"))
+    strip_alpha = strip.getchannel("A").histogram()
     report = {
         "sheetSize": [sw, sh],
         "grid": [cols, rows],
         "cell": [cw, ch],
         "base": {"contentBox": [base_box[0], base_box[1], base_box[2] - base_box[0], base_box[3] - base_box[1]], "feetX": round(base_feet, 2), "ground": base_bottom},
         "scale": {"factor": round(factor, 4), "resampled": resampled, "medianHeight": median_height, "baseHeight": base_height, "scaleBy": scale_by},
+        "resampling": {"method": resample, "measuredFactor": round(measured_factor, 4), "override": override is not None},
+        "alpha": {**alpha_report, "partialOut": sum(strip_alpha[1:255])},
+        # Medidas de fidelidade da tira publicada: cores visíveis e pixels com alfa parcial.
+        "fidelity": {"visibleColors": _visible_colors(strip), "visiblePixels": sum(strip_alpha[1:]), "partialAlphaPixels": sum(strip_alpha[1:255])},
         "frames": frames,
     }
+    if palette_report is not None:
+        report["palette"] = palette_report
     return respond(outputs, report, warnings)
 
 

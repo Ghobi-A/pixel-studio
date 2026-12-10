@@ -945,14 +945,22 @@ def unzoom(request: Json, workdir: Path) -> Json:
     image = load_rgba(source)
     ignore_key = recipe.get("ignoreKeyHue")
     key = _key_mask(image, ignore_key["hueTolerance"], ignore_key["minSaturation"], ignore_key.get("minValue", 100)) if ignore_key else None
-    found = detect_grid(image, recipe["minAgreement"], key[0] if key else None, recipe.get("minContentCells"))
+    ignore = key[0] if key else None
+    if recipe.get("agreementOver") == "opaque":
+        # Fundo transparente reproduz qualquer grade: mede só onde há arte (alfa ≥ 128).
+        transparent = image.getchannel("A").point(lambda a: 255 if a < 128 else 0)
+        ignore = transparent if ignore is None else ImageChops.lighter(ignore, transparent)
+    forced = recipe.get("forceCell")
+    if forced is not None:
+        return _unzoom_forced(image, forced, ignore, workdir)
+    found = detect_grid(image, recipe["minAgreement"], ignore, recipe.get("minContentCells"))
     if not found or found.get("native") is None:
         report = {"detected": False, "cell": [1, 1], "grid": list(image.size), "agreement": 1.0, "tried": (found or {}).get("tried", [])}
         warnings = [tx("Nenhuma grade de pixel art reconhecida; imagem mantida sem redução", "No pixel art grid recognized; image kept without reduction")] if found else []
         return respond([write_png(workdir, image, "out/native.png", "native")], report, warnings)
     report = {
         "detected": True,
-        "agreementOver": "object" if key else "image",
+        "agreementOver": "object" if ignore is not None else "image",
         "cell": [round(c, 3) for c in found["cell"]],
         "grid": found["grid"],
         "offset": [round(o, 2) for o in found.get("offset", [0, 0])],
@@ -963,3 +971,16 @@ def unzoom(request: Json, workdir: Path) -> Json:
     if found.get("coarseOnly"):
         warnings.append(tx(f"Só uma grade grossa ({report['cell'][0]} px) reproduz a imagem: o objeto fica com menos de {recipe['minContentCells']} células — revise o resultado", f"Only a coarse grid ({report['cell'][0]} px) reproduces the image: the object ends up with fewer than {recipe['minContentCells']} cells — review the result"))
     return respond([write_png(workdir, found["native"], "out/native.png", "native")], report, warnings)
+
+
+def _unzoom_forced(image: Image.Image, cell: float, ignore: Image.Image | None, workdir: Path) -> Json:
+    """Grade escolhida na revisão: amostra o centro de cada célula de `cell` px a partir do canto, sem detectar."""
+    cols, rows = int(image.width // cell), int(image.height // cell)
+    if cols < 1 or rows < 1:
+        raise PipelineError("geometry_mismatch", tx(f"Célula de {cell} px maior que a imagem {image.width}×{image.height}", f"A {cell} px cell is larger than the {image.width}×{image.height} image"))
+    grid = {"cell": [cell, cell], "grid": [cols, rows], "offset": [0, 0]}
+    native = _sample_native(image, grid)
+    agreement = _agreement(image.crop((0, 0, round(cols * cell), round(rows * cell))), native, ignore.crop((0, 0, round(cols * cell), round(rows * cell))) if ignore is not None else None)
+    report = {"detected": True, "forced": True, "agreementOver": "object" if ignore is not None else "image", "cell": [cell, cell], "grid": [cols, rows], "offset": [0, 0], "agreement": round(agreement, 4), "tried": []}
+    warnings = [tx(f"Grade manual de {cell} px reproduz só {agreement:.0%} da imagem — revise", f"The manual {cell} px grid reproduces only {agreement:.0%} of the image — review it")] if agreement < 0.9 else []
+    return respond([write_png(workdir, native, "out/native.png", "native")], report, warnings)

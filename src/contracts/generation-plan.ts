@@ -22,6 +22,7 @@ import {
 import { InpaintMaskConvention } from "./mask";
 import { Direction, ProjectionKind, WorldToViewMap } from "./projection";
 import { Playback } from "./sprites";
+import { PromptStyle, SpriteProcessing } from "./sprite-processing";
 import { MeterPart, UiState } from "./ui";
 import { Codepoint } from "./dialogue-audio";
 import { TilesetGuide } from "./world";
@@ -160,6 +161,10 @@ const ops = {
     /** Modo esqueleto do preset: movimento aprovado congelado nas fontes. */
     motionRevisionId: Id.nullable().optional(),
     sheet: ReferenceSheet.optional(),
+    /** How the generated sheet is processed locally (absent = automatic, the historical pipeline). */
+    processing: SpriteProcessing.optional(),
+    /** Prompt style knobs for the frame sheet (absent = the historical prompt). */
+    promptStyle: PromptStyle.optional(),
   }),
   animate_text: z.strictObject({
     baseRevisionId: Id,
@@ -170,6 +175,10 @@ const ops = {
     startFrame: FrameRef.nullable(),
     endFrame: FrameRef.nullable(),
     sheet: ReferenceSheet.optional(),
+    /** How the generated sheet is processed locally (absent = automatic, the historical pipeline). */
+    processing: SpriteProcessing.optional(),
+    /** Prompt style knobs for the frame sheet (absent = the historical prompt). */
+    promptStyle: PromptStyle.optional(),
   }),
   animate_skeleton: z.strictObject({
     baseRevisionId: Id,
@@ -180,6 +189,10 @@ const ops = {
     playback: Playback,
     /** Rota genérica: as poses viram uma guia raster (papel `pose`), nunca anunciada como esqueleto. */
     sheet: ReferenceSheet.optional(),
+    /** How the generated sheet is processed locally (absent = automatic, the historical pipeline). */
+    processing: SpriteProcessing.optional(),
+    /** Prompt style knobs for the frame sheet (absent = the historical prompt). */
+    promptStyle: PromptStyle.optional(),
   }),
   rotate_views: z.strictObject({
     identityRevisionId: Id,

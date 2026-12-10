@@ -10,8 +10,12 @@ import {
   Playback,
   PosInt,
   ProjectionKind,
+  PromptStyleInput,
   type ReferenceSheet,
+  resolvePromptStyle,
+  SpriteProcessing,
   Slug,
+  type PromptStyle,
   type StylePayload,
 } from "@/contracts";
 import { closestView, DIRECTION_LABEL } from "@/domain/animation/directions";
@@ -53,9 +57,20 @@ const common = {
   costCeiling: CostAmount.nullable().optional(),
 };
 
+/** Sheet-route options shared by the three animation modes (ignored by native routes, which return one frame per image). */
+const sheetOptions = {
+  /** Local processing of the returned sheet; absent = automatic. Also changeable later by reprocessing the raw sheet. */
+  processing: SpriteProcessing.optional(),
+  /** Prompt style knobs; a preset fills the missing ones. Absent = the historical prompt. */
+  promptStyle: PromptStyleInput.optional(),
+  /** Grid of the requested sheet; absent = automatic layout for the frame count. */
+  sheetGrid: z.strictObject({ columns: z.number().int().min(1).max(8), rows: z.number().int().min(1).max(8) }).optional(),
+};
+
 export const AnimatePresetPlanInput = z.strictObject({
   operation: z.literal("animate_preset"),
   ...common,
+  ...sheetOptions,
   direction: Direction,
   presetKey: Slug,
   presetVersion: PosInt.optional(),
@@ -68,6 +83,7 @@ export const AnimatePresetPlanInput = z.strictObject({
 export const AnimateTextPlanInput = z.strictObject({
   operation: z.literal("animate_text"),
   ...common,
+  ...sheetOptions,
   direction: Direction,
   actionText: z.string().trim().min(1).max(1000),
   durationsMs: z.array(DurationMs).min(1).max(16),
@@ -77,6 +93,7 @@ export const AnimateTextPlanInput = z.strictObject({
 export const AnimateSkeletonPlanInput = z.strictObject({
   operation: z.literal("animate_skeleton"),
   ...common,
+  ...sheetOptions,
   motionRevisionId: Id,
   actionText: z.string().trim().min(1).max(1000),
   /** Aparência (substantivo), não pose: o que a rota nativa de esqueleto recebe como descrição. */
@@ -127,14 +144,43 @@ export function env(studio: Studio, projectId: string, profileId: string, langua
 }
 
 /** Grade e fundo da folha numa rota genérica: alfa nativo quando a rota tem, senão cor-chave fora da paleta. */
-function sheetFor(e: Env, frameIds: string[], cell: [number, number], references: number): ReferenceSheet {
+function sheetFor(e: Env, frameIds: string[], cell: [number, number], references: number, grid?: { columns: number; rows: number }): ReferenceSheet {
   const alphaReferences = e.adapter.limits?.("generate_asset").alphaReferences;
   const nativeAlpha = e.adapter.capabilities("generate_asset").includes("alpha_output") && (alphaReferences === undefined || alphaReferences === references);
   const max = e.adapter.limits?.("animate_text").maxReferences;
   if (max !== undefined && references > max) {
     throw new DomainFailure("capability_missing", tx(`A rota aceita até ${max} referência(s); este modo envia ${references} (base${references > 1 ? " + guia de poses" : ""})`, `The route accepts up to ${max} reference(s); this mode sends ${references} (base${references > 1 ? " + pose guide" : ""})`), { maxReferences: max });
   }
-  return { ...sheetLayout(frameIds.length), cell, backgroundKey: nativeAlpha ? null : chooseKeyColor(e.style.palette.colors.map((c) => c.hex)), frameIds };
+  const layout = grid ?? sheetLayout(frameIds.length);
+  if (layout.columns * layout.rows < frameIds.length) {
+    throw new DomainFailure("validation_failed", tx(`Grade ${layout.columns}×${layout.rows} não comporta ${frameIds.length} quadros`, `A ${layout.columns}×${layout.rows} grid cannot hold ${frameIds.length} frames`));
+  }
+  checkSheetSize(e, cell, layout);
+  return { ...layout, cell, backgroundKey: nativeAlpha ? null : chooseKeyColor(e.style.palette.colors.map((c) => c.hex)), frameIds };
+}
+
+/** Largest frame cell a sheet route accepts; larger sprites go beyond what image models draw per cell. */
+export const MAX_SHEET_CELL = 1024;
+
+/**
+ * Rectangular and high-resolution cells (256×224 battlers) are inherited from the base as they are; the
+ * only limits are memory (the project's raster limits for the logical sheet) and a per-cell ceiling.
+ */
+function checkSheetSize(e: Env, cell: [number, number], layout: { columns: number; rows: number }) {
+  const limits = e.studio.config.rasterLimits;
+  const [w, h] = [cell[0] * layout.columns, cell[1] * layout.rows];
+  if (cell[0] > MAX_SHEET_CELL || cell[1] > MAX_SHEET_CELL) {
+    throw new DomainFailure("validation_failed", tx(`Célula ${cell.join("×")} acima do limite de ${MAX_SHEET_CELL} px por lado da rota de folha`, `Cell ${cell.join("×")} exceeds the sheet route limit of ${MAX_SHEET_CELL} px per side`), { cell, limit: MAX_SHEET_CELL });
+  }
+  if (w > limits.maxWidth || h > limits.maxHeight || w * h > limits.maxPixels) {
+    throw new DomainFailure("validation_failed", tx(`Folha lógica ${w}×${h} excede os limites de raster do projeto`, `Logical sheet ${w}×${h} exceeds the project's raster limits`), { sheet: [w, h], limits });
+  }
+}
+
+/** Sheet-route plan params for processing and prompt style; empty when not given, so older plans keep their digest. */
+function sheetExtras(input: { processing?: z.infer<typeof SpriteProcessing>; promptStyle?: z.infer<typeof PromptStyleInput> }, sheet: ReferenceSheet | undefined) {
+  if (!sheet) return {};
+  return { ...(input.processing ? { processing: input.processing } : {}), ...(input.promptStyle ? { promptStyle: resolvePromptStyle(input.promptStyle) } : {}) };
 }
 
 function checkCeiling(estimate: CostEstimate, ceiling: z.infer<typeof CostAmount> | null | undefined): boolean | null {
@@ -257,8 +303,9 @@ export function buildAnimatePresetPlan(studio: Studio, projectId: string, raw: A
   }
 
   const route = chooseRoute(e.adapter, "animate_preset", { mode: preset.strategy, customSkeleton: motion?.motion.payload.skeleton.kind === "custom" }, e.profileId);
-  const sheet = route.strategy === "reference_sheet" ? sheetFor(e, [...preset.frameIds], size, preset.strategy === "skeleton" ? 2 : 1) : undefined;
-  const compiled = compilePresetPrompt(e, preset, base, input.direction, route, sheet);
+  const sheet = route.strategy === "reference_sheet" ? sheetFor(e, [...preset.frameIds], size, preset.strategy === "skeleton" ? 2 : 1, input.sheetGrid) : undefined;
+  const extras = sheetExtras(input, sheet);
+  const compiled = compilePresetPrompt(e, preset, base, input.direction, route, sheet, extras.promptStyle);
   const plan: GenerationPlan = {
     ...envelope(e, `animate-preset-${preset.key}`, route),
     operation: "animate_preset",
@@ -277,12 +324,13 @@ export function buildAnimatePresetPlan(studio: Studio, projectId: string, raw: A
       playback: preset.playback,
       ...(motionRevisionId ? { motionRevisionId } : {}),
       ...(sheet ? { sheet } : {}),
+      ...extras,
     },
   };
   return finish(e, plan, route, { direction: input.direction, action: preset.action, frameIds: [...preset.frameIds], durationsMs: durations, playback: preset.playback }, input.costCeiling);
 }
 
-function compilePresetPrompt(e: Env, preset: ActionPreset, base: LoadedBase, direction: Direction, route: AnimationRoute, sheet: ReferenceSheet | undefined) {
+function compilePresetPrompt(e: Env, preset: ActionPreset, base: LoadedBase, direction: Direction, route: AnimationRoute, sheet: ReferenceSheet | undefined, promptStyle: PromptStyle | undefined) {
   if (route.strategy === "reference_sheet") {
     return {
       language: e.language,
@@ -297,6 +345,8 @@ function compilePresetPrompt(e: Env, preset: ActionPreset, base: LoadedBase, dir
         style: e.style,
         backgroundKey: sheet!.backgroundKey,
         poseGuide: preset.strategy === "skeleton",
+        promptStyle,
+        cell: sheet!.cell,
       }),
     };
   }
@@ -316,10 +366,11 @@ export function buildAnimateTextPlan(studio: Studio, projectId: string, raw: Ani
   const frames = input.durationsMs.length;
   const route = chooseRoute(e.adapter, "animate_text", { mode: "text" }, e.profileId);
   const frameIds = textFrameIds(frames);
-  const sheet = route.strategy === "reference_sheet" ? sheetFor(e, frameIds, size, 1) : undefined;
+  const sheet = route.strategy === "reference_sheet" ? sheetFor(e, frameIds, size, 1, input.sheetGrid) : undefined;
+  const extras = sheetExtras(input, sheet);
   const compiled =
     route.strategy === "reference_sheet"
-      ? compileSheetAnimationPrompt({ lang: e.language, subject: subject(base), motion: input.actionText, frameIds, columns: sheet!.columns, rows: sheet!.rows, direction: input.direction, style: e.style, backgroundKey: sheet!.backgroundKey, poseGuide: false })
+      ? compileSheetAnimationPrompt({ lang: e.language, subject: subject(base), motion: input.actionText, frameIds, columns: sheet!.columns, rows: sheet!.rows, direction: input.direction, style: e.style, backgroundKey: sheet!.backgroundKey, poseGuide: false, promptStyle: extras.promptStyle, cell: sheet!.cell })
       : input.actionText;
   const plan: GenerationPlan = {
     ...envelope(e, "animate-text", route),
@@ -337,6 +388,7 @@ export function buildAnimateTextPlan(studio: Studio, projectId: string, raw: Ani
       startFrame: null,
       endFrame: null,
       ...(sheet ? { sheet } : {}),
+      ...extras,
     },
   };
   return finish(e, plan, route, { direction: input.direction, action: textActionKey(input.actionText), frameIds, durationsMs: input.durationsMs, playback: input.playback }, input.costCeiling);
@@ -358,10 +410,11 @@ export function buildAnimateSkeletonPlan(studio: Studio, projectId: string, raw:
   }
   const route = chooseRoute(e.adapter, "animate_skeleton", { mode: "skeleton", customSkeleton: m.skeleton.kind === "custom" }, e.profileId);
   const frameIds = m.poses.map((p) => p.poseId);
-  const sheet = route.strategy === "reference_sheet" ? sheetFor(e, frameIds, size, 2) : undefined;
+  const sheet = route.strategy === "reference_sheet" ? sheetFor(e, frameIds, size, 2, input.sheetGrid) : undefined;
+  const extras = sheetExtras(input, sheet);
   const compiled =
     route.strategy === "reference_sheet"
-      ? compileSheetAnimationPrompt({ lang: e.language, subject: subject(base, input.appearance), motion: input.actionText, frameIds, columns: sheet!.columns, rows: sheet!.rows, direction: m.direction, style: e.style, backgroundKey: sheet!.backgroundKey, poseGuide: true })
+      ? compileSheetAnimationPrompt({ lang: e.language, subject: subject(base, input.appearance), motion: input.actionText, frameIds, columns: sheet!.columns, rows: sheet!.rows, direction: m.direction, style: e.style, backgroundKey: sheet!.backgroundKey, poseGuide: true, promptStyle: extras.promptStyle, cell: sheet!.cell })
       : subject(base, input.appearance);
   const plan: GenerationPlan = {
     ...envelope(e, "animate-skeleton", route),
@@ -377,6 +430,7 @@ export function buildAnimateSkeletonPlan(studio: Studio, projectId: string, raw:
       direction: m.direction,
       playback: input.playback,
       ...(sheet ? { sheet } : {}),
+      ...extras,
     },
   };
   return finish(e, plan, route, { direction: m.direction, action: m.action, frameIds, durationsMs: m.poses.map((p) => p.durationMs), playback: input.playback }, input.costCeiling);

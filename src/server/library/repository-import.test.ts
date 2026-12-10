@@ -124,7 +124,9 @@ test("previews, slices and records imported revisions without changing the sourc
   const packed = decodePng(dropIn.find((file) => file.path.endsWith(".png"))!.bytes);
   expect([packed.width, packed.height]).toEqual([576, 96]);
   const dropInJson = JSON.parse(new TextDecoder().decode(dropIn.find((file) => file.path.endsWith(".json"))!.bytes));
-  expect(dropInJson).toMatchObject({ frame_count: 4, native_facing: "left", anchor: [70, 96] });
+  // The imported base's fractional anchor (70.2) survives into the drop-in sheet and the clip scene.
+  expect(dropInJson).toMatchObject({ frame_count: 4, native_facing: "left", anchor: [70.2, 96] });
+  expect(new TextDecoder().decode(generatedNative.find((file) => file.path.endsWith(`-${generatedClip.id}.tscn`))!.bytes)).toContain("metadata/pivot = Vector2(70.2, 96)");
   expect(Object.values(dropInJson.states)).toEqual([{ start: 0, count: 4, fps: 10, loop: true }]);
   await writeFile(path.join(root, json), JSON.stringify({ ...metadata, body_height: 65 }));
   await expect(imported(digest)).rejects.toMatchObject({ code: "validation_failed" });

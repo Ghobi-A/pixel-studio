@@ -4,6 +4,7 @@ export * from "./style";
 export * from "./mask";
 export * from "./motion";
 export * from "./sprites";
+export * from "./sprite-processing";
 export * from "./vfx-item";
 export * from "./world";
 export * from "./scenes";

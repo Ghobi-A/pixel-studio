@@ -3,7 +3,7 @@ import { createImage, readPngInfo } from "@/lib/media/png";
 import { decodePng, encodePngDeflate } from "../../equipment/png";
 
 /** Crestbound's sprite player accepts side-facing, fixed-rate, flat sheets. */
-export function crestboundSheet(clip: ClipPayload, raster: (fileId: string) => Uint8Array) {
+export function crestboundSheet(clip: ClipPayload, raster: (fileId: string) => Uint8Array, anchor: readonly [number, number] = clip.pivot) {
   if (clip.direction !== "E" && clip.direction !== "W" || clip.playback === "ping_pong" || clip.events.length) return;
   const [width, height] = clip.logicalSize;
   const columns = Math.min(clip.frames.length, 8, Math.floor(4096 / width));
@@ -38,7 +38,7 @@ export function crestboundSheet(clip: ClipPayload, raster: (fileId: string) => U
     png: encodePngDeflate(sheet),
     metadata: {
       frame_width: width, frame_height: height, columns, frame_count: clip.frames.length,
-      anchor: clip.pivot, native_facing: clip.direction === "E" ? "right" : "left",
+      anchor: [...anchor], native_facing: clip.direction === "E" ? "right" : "left",
       states: { [clip.action]: { start: 0, count: clip.frames.length, fps: 1000 * clip.frames.length / totalMs, loop: clip.playback === "loop" } },
     },
   };

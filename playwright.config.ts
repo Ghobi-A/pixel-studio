@@ -9,10 +9,16 @@ export default defineConfig({
   timeout: 45_000,
   reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "list",
   use: { baseURL, locale: "en-US", trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: /clip-review\.spec\.ts/ },
+    // Adds a real-model profile (backed by a local fake server) to the shared catalog; creation would then
+    // recommend it over the simulation, so it runs only after the other specs.
+    { name: "chromium-fake-provider", use: { ...devices["Desktop Chrome"] }, testMatch: /clip-review\.spec\.ts/, dependencies: ["chromium"] },
+  ],
   webServer: {
     command: "node --import tsx scripts/e2e-server.ts",
-    env: { PORT: String(port), NEXT_TELEMETRY_DISABLED: "1" },
+    // The worker authenticates to the spec's local fake image server with this non-secret value.
+    env: { PORT: String(port), NEXT_TELEMETRY_DISABLED: "1", PIXEL_STUDIO_E2E_IMAGE_KEY: "offline-e2e" },
     url: `${baseURL}/api/v1/health`,
     timeout: 30_000,
     reuseExistingServer: false,
