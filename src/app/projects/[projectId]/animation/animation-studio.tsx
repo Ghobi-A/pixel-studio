@@ -15,6 +15,10 @@ import { studioMessages } from "@/i18n/messages/studio";
 import { commonMessages, labelOf } from "@/i18n/messages/common";
 import { ClipPlayer } from "./clip-player";
 import { ClipReview } from "./clip-review";
+import { ArtworkViewer } from "./artwork-viewer";
+import { GenerationGallery } from "./generation-gallery";
+import { jobOutputs, promptForRevision } from "@/app/client/generation-gallery";
+import { viewerMessages } from "@/i18n/messages/viewer";
 import { cleanProcessing, ProcessingFields, PromptStyleFields, SheetGridFields } from "./processing-fields";
 import { type ProcessingRecommendation, recommendProcessing } from "@/domain/animation/processing";
 import type { PromptStyleInput, SpriteProcessing } from "@/contracts/sprite-processing";
@@ -36,7 +40,7 @@ import { ViewsGrid } from "./views-grid";
  * (etiquetas, duplicar, separar, excluir parte, espelho explícito, canvas).
  */
 
-type Tab = "preset" | "text" | "skeleton" | "views" | "clips" | "states" | "objects" | "temporal" | "library";
+type Tab = "gallery" | "preset" | "text" | "skeleton" | "views" | "clips" | "states" | "objects" | "temporal" | "library";
 
 interface PresetConfig {
   ceilingAmount: number | null;
@@ -73,6 +77,8 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
   const [direction, setDirection] = useState<Direction>("S");
   const [message, setMessage] = useState<string | null>(null);
   const [editorPreset, setEditorPreset] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{ assetId: string; revisionId: string } | null>(null);
+  const [tabChosen, setTabChosen] = useState(false);
 
   const bases = useMemo(() => (data?.bases ?? []).filter((b) => b.asset.approvedRevisionId), [data]);
   const base = bases.find((b) => b.asset.id === baseAssetId) ?? bases[0] ?? null;
@@ -93,6 +99,7 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
       if (err instanceof ApiError && err.details?.reason === "motion_missing") {
         setEditorPreset(String(err.details.presetKey));
         setTab("skeleton");
+        setTabChosen(true);
       }
       setMessage(errorText(err));
       throw err;
@@ -102,7 +109,13 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
   if (error && !data) return <p className="error">{error}</p>;
   if (!data) return <p className="muted">{c.loading}</p>;
 
+  // Artwork first: with generated clips and no explicit choice yet, open on the gallery.
+  const shownTab: Tab = !tabChosen && data.clips.some((e) => e.revisions.length > 0) ? "gallery" : tab;
+  const chooseTab = (t: Tab) => (setTab(t), setTabChosen(true));
+  const open = (assetId: string, revisionId: string) => setViewing({ assetId, revisionId });
+  const viewed = viewing ? data.clips.find((e) => e.asset.id === viewing.assetId) : null;
   const tabs: [Tab, string][] = [
+    ["gallery", studio.galleryTab],
     ["preset", s.tabs.preset],
     ["text", s.tabs.text],
     ["skeleton", s.tabs.skeleton],
@@ -128,16 +141,17 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
         )}
         <nav className="tab-strip anim-tabs" aria-label={s.title}>
           {tabs.map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>
+            <button key={key} type="button" aria-pressed={shownTab === key} onClick={() => chooseTab(key)}>
               {label}
             </button>
           ))}
         </nav>
         {message && <p className="banner small" role="status">{message}</p>}
+        {shownTab === "gallery" && <GenerationGallery projectId={projectId} clips={data.clips} characters={data.bases.map((b) => b.asset.name)} onOpen={open} />}
         {base && approved && basePayload && profile && (
           <>
-            {tab === "preset" && <PresetTab projectId={projectId} profile={profile} baseRevisionId={approved.id} direction={direction} hasView={hasView} run={run} />}
-            {tab === "text" && (
+            {shownTab === "preset" && <PresetTab projectId={projectId} profile={profile} baseRevisionId={approved.id} direction={direction} hasView={hasView} run={run} />}
+            {shownTab === "text" && (
               <TextTab
                 key={approved.id}
                 projectId={projectId}
@@ -148,7 +162,7 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
                 recommendation={recommendProcessing({ payload: basePayload, technicalReport: approved.technicalReport })}
               />
             )}
-            {tab === "skeleton" && (
+            {shownTab === "skeleton" && (
               <SkeletonTab
                 key={`${approved.id}:${direction}:${editorPreset ?? ""}`}
                 projectId={projectId}
@@ -163,7 +177,7 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
                 onChanged={refresh}
               />
             )}
-            {tab === "views" && (
+            {shownTab === "views" && (
               <section>
                 <h2>{s.viewsHeading}</h2>
                 <ViewsGrid
@@ -182,13 +196,13 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
                 />
               </section>
             )}
-            {tab === "clips" && <ClipsTab projectId={projectId} base={base} clips={data.clips} onChanged={refresh} />}
+            {shownTab === "clips" && <ClipsTab projectId={projectId} base={base} clips={data.clips} onChanged={refresh} onOpen={open} />}
           </>
         )}
-        {profile && tab === "states" && <StatesPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
-        {profile && tab === "objects" && <ObjectsPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
-        {profile && tab === "temporal" && <TemporalPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
-        {tab === "library" && <LibraryPanel projectId={projectId} data={data} onChanged={refresh} />}
+        {profile && shownTab === "states" && <StatesPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
+        {profile && shownTab === "objects" && <ObjectsPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
+        {profile && shownTab === "temporal" && <TemporalPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
+        {shownTab === "library" && <LibraryPanel projectId={projectId} data={data} onChanged={refresh} />}
       </div>
       <aside className="inspector" aria-label={s.inspector}>
         <div className="inspector-section">
@@ -253,8 +267,19 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
             <RouteBadges profile={profile} />
           </div>
         )}
-        <JobsList jobs={data.jobs} />
+        <JobsList jobs={data.jobs} clips={data.clips} onOpen={open} />
       </aside>
+      {viewed && viewing && (
+        <ArtworkViewer
+          key={viewing.revisionId}
+          projectId={projectId}
+          asset={viewed.asset}
+          revisions={viewed.revisions}
+          revisionId={viewing.revisionId}
+          promptFor={(r) => promptForRevision(r, viewed.revisions, data.jobs)}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -682,11 +707,12 @@ function SkeletonTab(props: {
 // Clipes
 // ---------------------------------------------------------------------------
 
-function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; base: AssetEntry; clips: Overview["clips"]; onChanged: () => void }) {
+function ClipsTab({ projectId, base, clips, onChanged, onOpen }: { projectId: string; base: AssetEntry; clips: Overview["clips"]; onChanged: () => void; onOpen: (assetId: string, revisionId: string) => void }) {
   const m = useMessages(animationMessages);
   const t = m.studio.clips;
   const c = useMessages(commonMessages);
   const text = useText();
+  const vm = useMessages(viewerMessages).jobs;
   const own = clips.filter((c) => c.asset.name.startsWith(`${base.asset.name} · `) || c.revisions.some((r) => (r.technicalReport as { baseAssetId?: string } | null)?.baseAssetId === base.asset.id));
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -718,6 +744,9 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
         </ul>
         {current && (
           <div className="clips-stage">
+            <button type="button" className="secondary" onClick={() => onOpen(current.asset.id, current.revision.id)}>
+              {vm.openViewer}
+            </button>
             <ClipPlayer key={current.revision.id} projectId={projectId} revision={current.revision} onSaved={(id) => (setSelected(id), onChanged())} />
             {current.revision.files.some((f) => f.role === "raw") && (
               <ClipReview key={`review-${current.revision.id}`} projectId={projectId} revision={current.revision} onChanged={(id, text) => (setSelected(id), setNotice(text), onChanged())} />
@@ -772,22 +801,33 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
   );
 }
 
-function JobsList({ jobs }: { jobs: Overview["jobs"] }) {
+function JobsList({ jobs, clips, onOpen }: { jobs: Overview["jobs"]; clips: Overview["clips"]; onOpen: (assetId: string, revisionId: string) => void }) {
   const s = useMessages(animationMessages).studio;
   const c = useMessages(commonMessages);
+  const vm = useMessages(viewerMessages).jobs;
   const locale = useLocale();
   if (jobs.length === 0) return null;
   return (
     <section className="inspector-section">
       <h2>{s.jobsHeading}</h2>
-      <ul className="list small">
-        {jobs.map((j) => (
-          <li key={j.id}>
-            {j.id} · <span className={`badge state-${j.state}`}>{labelOf(c.jobState, j.state)}</span>
-            {j.stage ? ` · ${j.stage}` : ""}
-            {j.error ? <span className="error"> · {errorMessage(j.error, locale)}</span> : null}
-          </li>
-        ))}
+      <ul className="list small jobs-list">
+        {jobs.map((j) => {
+          const out = jobOutputs(j);
+          const entry = out ? clips.find((e) => e.asset.id === out.assetId) : undefined;
+          const produced = entry ? entry.revisions.filter((r) => out!.revisionIds.includes(r.id)) : [];
+          return (
+            <li key={j.id}>
+              {entry ? <strong>{entry.asset.name}</strong> : j.id} · <span className={`badge state-${j.state}`}>{labelOf(c.jobState, j.state)}</span>
+              {j.stage && j.state !== "succeeded" ? ` · ${j.stage}` : ""}
+              {j.error ? <span className="error"> · {errorMessage(j.error, locale)}</span> : null}
+              {produced.map((r) => (
+                <button key={r.id} type="button" className="job-view" onClick={() => onOpen(entry!.asset.id, r.id)}>
+                  {produced.length === 1 ? vm.view : vm.viewRevision(r.number)}
+                </button>
+              ))}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
