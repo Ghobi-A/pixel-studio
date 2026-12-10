@@ -20,6 +20,7 @@ import { clipFrameLayers, errorText } from "./shared";
  */
 
 type Bg = "checker" | "dark" | "light";
+const THUMB = 44;
 
 export function ClipPlayer({ projectId, revision, onSaved, onReference, referenceBusy }: {
   projectId: string; revision: RevisionView; onSaved: (revisionId: string) => void;
@@ -106,6 +107,33 @@ export function ClipPlayer({ projectId, revision, onSaved, onReference, referenc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, onion, zoom, w, h, loaded, clip.pivot]);
 
+  // Timeline thumbnails: every frame composed from its layers, like the stage, scaled to fit the cell.
+  const thumbs = useRef<(HTMLCanvasElement | null)[]>([]);
+  useEffect(() => {
+    const scale = THUMB / Math.max(w, h);
+    thumbs.current.forEach((c, i) => {
+      if (!c) return;
+      c.width = Math.max(1, Math.round(w * scale));
+      c.height = Math.max(1, Math.round(h * scale));
+      const ctx = c.getContext("2d")!;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, c.width, c.height);
+      for (const layer of frames[i] ?? []) {
+        const img = images.current.get(layer.src);
+        if (!img?.complete || !img.naturalWidth) continue;
+        const [rx, ry, rw, rh] = layer.rect;
+        ctx.drawImage(img, rx, ry, rw, rh, layer.offset[0] * scale, layer.offset[1] * scale, rw * scale, rh * scale);
+      }
+    });
+    // Frames change only with the revision (same key as the loading effect).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, w, h, revision.id]);
+
+  const step = (delta: number) => {
+    setPlaying(false);
+    setCurrent((i) => (i + delta + clip.frames.length) % clip.frames.length);
+  };
+
   const changed = durations.some((d, i) => d !== clip.frames[i]!.durationMs) || playback !== clip.playback;
 
   async function save() {
@@ -124,11 +152,20 @@ export function ClipPlayer({ projectId, revision, onSaved, onReference, referenc
 
   return (
     <div className="anim-player">
-      <canvas ref={canvas} className={`pixel bg-${bg}`} />
-      <div className="row small">
-        <button type="button" className="secondary" onClick={() => setPlaying((p) => !p)}>
+      <div className="anim-stage">
+        <canvas ref={canvas} className={`pixel bg-${bg}`} />
+      </div>
+      <div className="row small anim-transport" role="group" aria-label={t.transport}>
+        <button type="button" className="secondary icon-button" aria-label={t.previousFrame} title={t.previousFrame} onClick={() => step(-1)}>
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M3 2h2v12H3zm10 0v12L6 8z" /></svg>
+        </button>
+        <button type="button" className="anim-play" onClick={() => setPlaying((p) => !p)}>
           {playing ? t.pause : t.play}
         </button>
+        <button type="button" className="secondary icon-button" aria-label={t.nextFrame} title={t.nextFrame} onClick={() => step(1)}>
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M11 2h2v12h-2zM3 2v12l7-6z" /></svg>
+        </button>
+        <span className="anim-readout">{t.frameOf(current + 1, clip.frames.length)} · {averageFps(durations).toLocaleString(locale)} fps</span>
         <label>
           {am.shared.playbackLabel}
           <select value={playback} onChange={(e) => setPlayback(e.target.value as ClipPayload["playback"])}>
@@ -159,14 +196,16 @@ export function ClipPlayer({ projectId, revision, onSaved, onReference, referenc
           <input type="checkbox" checked={onion} onChange={(e) => setOnion(e.target.checked)} /> {t.onionSkin}
         </label>
       </div>
+      <div className="anim-timeline-scroll">
       <table className="anim-timeline small">
         <thead>
           <tr>
             <th>{t.frame}</th>
             {clip.frames.map((f, i) => (
               <th key={f.frameId} className={i === current ? "current" : ""}>
-                <button type="button" className="secondary" onClick={() => { setPlaying(false); setCurrent(i); }}>
-                  {f.frameId}
+                <button type="button" className="secondary anim-frame-cell" aria-pressed={i === current} onClick={() => { setPlaying(false); setCurrent(i); }}>
+                  <canvas ref={(el) => { thumbs.current[i] = el; }} className="anim-thumb" aria-hidden="true" />
+                  <span>{f.frameId}</span>
                 </button>
               </th>
             ))}
@@ -194,6 +233,7 @@ export function ClipPlayer({ projectId, revision, onSaved, onReference, referenc
           </tr>
         </tbody>
       </table>
+      </div>
       <p className="small muted">{t.totals(totalMs(durations).toLocaleString(locale), averageFps(durations).toLocaleString(locale))}</p>
       <div className="row">
         <button type="button" disabled={!changed} onClick={save}>

@@ -124,6 +124,10 @@ export const animationMessages = defineMessages({
     },
     studio: {
       title: "Animação, estados e edição temporal",
+      inspector: "Inspetor",
+      inspectorSource: "Personagem e provedor",
+      inspectorRoutes: "Rotas do provedor",
+      baseFacts: { revision: "Revisão", size: "Tamanho", pivot: "Pivô" },
       jobQueued: (id: string, route: string) => `Job ${id} enfileirado · ${route}.`,
       jobExists: (id: string) => `Mesmo pedido: job ${id} já existe (nenhum envio nem cobrança duplicados).`,
       noBases:
@@ -402,6 +406,10 @@ export const animationMessages = defineMessages({
     },
     clipPlayer: {
       nothingChanged: "Nada mudou.",
+      previousFrame: "Quadro anterior",
+      nextFrame: "Próximo quadro",
+      transport: "Reprodução",
+      frameOf: (i: number, n: number) => `Quadro ${i} de ${n}`,
       retimed: (n: number) => `Revisão r${n} publicada com os mesmos quadros (nenhuma geração).`,
       pause: "Pausar",
       play: "Tocar",
@@ -559,6 +567,10 @@ export const animationMessages = defineMessages({
     },
     studio: {
       title: "Animation, states and timeline editing",
+      inspector: "Inspector",
+      inspectorSource: "Character and provider",
+      inspectorRoutes: "Provider routes",
+      baseFacts: { revision: "Revision", size: "Size", pivot: "Pivot" },
       jobQueued: (id: string, route: string) => `Job ${id} queued · ${route}.`,
       jobExists: (id: string) => `Same request: job ${id} already exists (no duplicate submission or charge).`,
       noBases:
@@ -837,6 +849,10 @@ export const animationMessages = defineMessages({
     },
     clipPlayer: {
       nothingChanged: "Nothing changed.",
+      previousFrame: "Previous frame",
+      nextFrame: "Next frame",
+      transport: "Playback",
+      frameOf: (i: number, n: number) => `Frame ${i} of ${n}`,
       retimed: (n: number) => `Revision r${n} published with the same frames (no generation).`,
       pause: "Pause",
       play: "Play",

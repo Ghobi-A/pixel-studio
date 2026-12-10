@@ -1,4 +1,4 @@
-.create-flow { max-width: 760px; }
+.create-flow { max-width: none; }
 .composer {
   min-width: 0;
   margin: 0;
@@ -8,23 +8,24 @@
   scroll-margin-top: 20px;
 }
 .composer-head p { margin: 0; color: var(--muted); }
-.composer-head h1 { margin: 0 0 6px; font-size: clamp(28px, 3vw, 40px); }
-.composer-form { display: grid; align-items: stretch; gap: 16px; margin-top: 20px; }
-.composer-families { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0; border: 0; margin: 0; }
-.composer-families legend { margin-bottom: 6px; font-size: 13px; font-weight: 650; }
+.composer-head h1 { margin: 0 0 4px; }
+.composer-form { display: grid; align-items: stretch; gap: 12px; margin-top: 12px; }
+.composer-families { min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; padding: 0; border: 0; margin: 0; }
+.composer-families legend { margin-bottom: 6px; }
 .composer-family {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-content: center;
   gap: 2px 8px;
-  min-height: 60px;
+  min-height: 52px;
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--studio-radius);
   padding: 9px 12px;
   cursor: pointer;
 }
 .composer-family:hover { border-color: var(--muted); }
-.composer-family:has(input:checked) { border-color: var(--accent); background: #f0f4ff; }
+.composer-family:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 .composer-family input { grid-row: span 2; min-height: auto; margin: 2px 0; accent-color: var(--accent); }
 .composer-family span { color: var(--muted); }
 .composer-fields, .composer-controls { display: grid; gap: 8px; }
@@ -37,7 +38,7 @@
 .composer-status p { margin: 0; }
 .composer-model-note, .composer-status { margin: 0; font-size: 13px; }
 .composer-advanced { min-width: 0; border-top: 1px solid var(--line); }
-.composer-advanced summary { min-height: 44px; align-content: center; color: var(--muted); font-weight: 600; }
+.composer-advanced summary { min-height: 36px; align-content: center; color: var(--muted); font-weight: 600; }
 .composer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .composer-generation-options { grid-template-columns: minmax(0, 2fr) minmax(110px, 1fr); }
 .composer-generation-options label select { min-width: 0; }
@@ -50,11 +51,11 @@
   min-width: 0;
   margin: 0;
   padding: 10px 14px 14px;
-  border: 1px dashed #bac4da;
+  border: 1px dashed var(--line-strong);
   border-radius: var(--studio-radius);
-  background: #f8faff;
+  background: var(--panel);
 }
-.composer-references legend { padding: 0 6px; font-size: 14px; font-weight: 650; }
+.composer-references legend { padding: 0 6px; }
 .composer-references legend span { padding-left: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .composer-references > p { margin: 0 0 8px; }
 .composer-reference-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
@@ -67,7 +68,7 @@
   margin: 12px 0 0;
   list-style: none;
 }
-.composer-reference-list li { padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.composer-reference-list li { padding: 8px; border: 1px solid var(--line); border-radius: var(--studio-radius); background: var(--bg); }
 .composer-reference-row {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) minmax(100px, auto) 44px;
@@ -91,10 +92,18 @@
 .composer-reference-detail:not([open]) summary { margin-bottom: -6px; }
 .composer-reference-detail .row { align-items: end; }
 .composer-reference-detail label { flex: 1 1 175px; }
-.composer-preview { min-width: 0; padding: 16px; border: 1px solid #c9d7f6; border-radius: var(--studio-radius); background: #f8faff; }
-.composer-preview h2 { margin-bottom: 8px; font-size: 17px; }
+.composer-preview { min-width: 0; padding: 16px; border: 1px solid var(--border); border-inline-start: 3px solid var(--accent); border-radius: var(--studio-radius); background: var(--panel); }
+.composer-preview h2 { margin-bottom: 8px; }
 .composer-preview summary { min-height: 44px; align-content: center; font-size: 13px; }
 .composer-form > [role="status"] { margin: 0; }
+/* Wide screens: brief on the left, model and cost on the right; actions and advanced options span both. */
+@media (min-width: 1280px) {
+  .composer-form { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 20px; }
+  .composer-form > :not(.composer-fields, .composer-references, .composer-generation-options) { grid-column: 1 / -1; }
+  .composer-fields { grid-column: 1; grid-row: 2; }
+  .composer-references { grid-column: 1; grid-row: 3; }
+  .composer-generation-options { grid-column: 2; grid-row: 2 / span 2; align-self: start; padding: 12px; border: 1px solid var(--border); border-radius: var(--studio-radius); background: var(--panel); }
+}
 @media (max-width: 560px) {
   .composer-controls { grid-template-columns: minmax(0, 1fr); }
   .composer-actions > :is(button, a) { flex: 1 1 100%; }

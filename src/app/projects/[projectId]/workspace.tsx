@@ -863,7 +863,7 @@ function ExportPanel({ projectId, assets, exports, profiles, onChange }: { proje
     <section aria-busy={busy}>
       <h2>{m.title}</h2>
       <p className="muted small">{m.hint}</p>
-      {approved.length === 0 && <p className="muted">{m.empty}</p>}
+      {approved.length === 0 && <p className="empty-state">{m.empty}</p>}
       <div className="row">
         <label>
           {m.format}
@@ -886,8 +886,8 @@ function ExportPanel({ projectId, assets, exports, profiles, onChange }: { proje
           {profile.limitations.map((limitation) => <li key={limitation.en}>{text(limitation)}</li>)}
         </ul>
       </details>
-      {approved.length > 0 && compatible.length === 0 && <p className="muted">{m.noCompatible}</p>}
-      <div className="row">
+      {approved.length > 0 && compatible.length === 0 && <p className="banner banner-warn">{m.noCompatible}</p>}
+      {compatible.length > 0 && <div className="row export-assets">
         {compatible.map((a) => (
           <label key={a.id} style={{ flexDirection: "row", alignItems: "center", gap: 4, color: "inherit" }}>
             <input
@@ -904,11 +904,13 @@ function ExportPanel({ projectId, assets, exports, profiles, onChange }: { proje
             {a.name}
           </label>
         ))}
+      </div>}
+      <div className="export-actions">
         <button disabled={busy || revisionIds.length === 0} onClick={exportSelection}>
           {m.exportZip}
         </button>
+        <span className={`small${busy ? " muted progress-pending" : ""}`} role="status">{message}</span>
       </div>
-      {message && <p className="small" role="status">{message}</p>}
       <ul className="list">
         {exports.map((e) => (
           <li key={e.id}>

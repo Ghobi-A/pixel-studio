@@ -102,17 +102,98 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
   if (error && !data) return <p className="error">{error}</p>;
   if (!data) return <p className="muted">{c.loading}</p>;
 
+  const tabs: [Tab, string][] = [
+    ["preset", s.tabs.preset],
+    ["text", s.tabs.text],
+    ["skeleton", s.tabs.skeleton],
+    ["views", s.tabs.views],
+    ["clips", s.tabs.clips],
+    ["states", s.tabs.states],
+    ["objects", s.tabs.objects],
+    ["temporal", s.tabs.temporal],
+    ["library", s.tabs.library],
+  ];
+
   return (
-    <>
-      <h1>{s.title}</h1>
-      {bases.length === 0 ? (
-        <section>
-          <p className="muted">{s.noBases}</p>
-          <Link href={`/projects/${projectId}#create`} className="button">{studio.startWithCharacter}</Link>
-        </section>
-      ) : (
-        <section>
-          <div className="row">
+    <div className="workbench">
+      <div className="workbench-main">
+        <header className="workbench-head">
+          <h1>{s.title}</h1>
+        </header>
+        {bases.length === 0 && (
+          <section className="empty-state">
+            <p>{s.noBases}</p>
+            <Link href={`/projects/${projectId}#create`} className="button">{studio.startWithCharacter}</Link>
+          </section>
+        )}
+        <nav className="tab-strip anim-tabs" aria-label={s.title}>
+          {tabs.map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+        {message && <p className="banner small" role="status">{message}</p>}
+        {base && approved && basePayload && profile && (
+          <>
+            {tab === "preset" && <PresetTab projectId={projectId} profile={profile} baseRevisionId={approved.id} direction={direction} hasView={hasView} run={run} />}
+            {tab === "text" && (
+              <TextTab
+                key={approved.id}
+                projectId={projectId}
+                profile={profile}
+                baseRevisionId={approved.id}
+                direction={direction}
+                run={run}
+                recommendation={recommendProcessing({ payload: basePayload, technicalReport: approved.technicalReport })}
+              />
+            )}
+            {tab === "skeleton" && (
+              <SkeletonTab
+                key={`${approved.id}:${direction}:${editorPreset ?? ""}`}
+                projectId={projectId}
+                profile={profile}
+                base={base}
+                approved={approved}
+                direction={direction}
+                projection={data.projection as ProjectionKind}
+                motions={data.motions}
+                presetKey={editorPreset}
+                run={run}
+                onChanged={refresh}
+              />
+            )}
+            {tab === "views" && (
+              <section>
+                <h2>{s.viewsHeading}</h2>
+                <ViewsGrid
+                  projectId={projectId}
+                  base={base}
+                  approved={approved}
+                  projection={data.projection}
+                  worldToView={data.orientation.worldToView}
+                  rotationLabel={"label" in (profile.routes.rotation ?? {}) ? text((profile.routes.rotation as { label: TextValue }).label) : null}
+                  onGenerate={async (views, asymmetries) => {
+                    for (const view of views) {
+                      await run({ operation: "rotate_views", providerProfileId: profile.id, baseRevisionId: approved.id, view, asymmetries }).catch(() => undefined);
+                    }
+                  }}
+                  onChanged={refresh}
+                />
+              </section>
+            )}
+            {tab === "clips" && <ClipsTab projectId={projectId} base={base} clips={data.clips} onChanged={refresh} />}
+          </>
+        )}
+        {profile && tab === "states" && <StatesPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
+        {profile && tab === "objects" && <ObjectsPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
+        {profile && tab === "temporal" && <TemporalPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
+        {tab === "library" && <LibraryPanel projectId={projectId} data={data} onChanged={refresh} />}
+      </div>
+      <aside className="inspector" aria-label={s.inspector}>
+        <div className="inspector-section">
+          <h2>{s.inspectorSource}</h2>
+          {bases.length > 0 && (
             <label>
               {s.approvedBase}
               <select value={base?.asset.id ?? ""} onChange={(e) => setBaseAssetId(e.target.value)}>
@@ -123,123 +204,64 @@ export function AnimationStudio({ projectId }: { projectId: string }) {
                 ))}
               </select>
             </label>
-            <label>
-              {s.profile}
-              <select value={profile?.id ?? ""} onChange={(e) => setProfileId(e.target.value)}>
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                    {p.simulated ? m.shared.simulated : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {m.shared.direction}
-              <select value={direction} onChange={(e) => setDirection(e.target.value as Direction)}>
-                {DIRS.map((d) => (
-                  <option key={d} value={d}>
-                    {d} · {c.directions[d]}
-                    {hasView(d) ? "" : s.noView}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {approved && basePayload && (
-              <span className="row small">
+          )}
+          <label>
+            {s.profile}
+            <select value={profile?.id ?? ""} onChange={(e) => setProfileId(e.target.value)}>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.simulated ? m.shared.simulated : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {m.shared.direction}
+            <select value={direction} onChange={(e) => setDirection(e.target.value as Direction)}>
+              {DIRS.map((d) => (
+                <option key={d} value={d}>
+                  {d} · {c.directions[d]}
+                  {hasView(d) ? "" : s.noView}
+                </option>
+              ))}
+            </select>
+          </label>
+          {approved && basePayload && (
+            <>
+              <div className="inspector-views">
                 {basePayload.views.map((v) => (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img key={v.direction} className="pixel" alt={m.shared.viewAlt(v.direction)} title={m.shared.viewAlt(v.direction)} src={viewUrl(projectId, approved, v.direction)!} width={48} height={48} />
+                  <img key={v.direction} className="pixel" aria-current={v.direction === direction} alt={m.shared.viewAlt(v.direction)} title={m.shared.viewAlt(v.direction)} src={viewUrl(projectId, approved, v.direction)!} width={48} height={48} />
                 ))}
-                <span className="muted">
-                  r{approved.number} · {basePayload.logicalSize.join("×")} · {s.pivot(basePayload.groundOrigin.join(","))}
-                </span>
-              </span>
-            )}
+              </div>
+              <dl className="inspector-dl">
+                <dt>{s.baseFacts.revision}</dt>
+                <dd>r{approved.number}</dd>
+                <dt>{s.baseFacts.size}</dt>
+                <dd>{basePayload.logicalSize.join("×")}</dd>
+                <dt>{s.baseFacts.pivot}</dt>
+                <dd>{basePayload.groundOrigin.join(",")}</dd>
+              </dl>
+            </>
+          )}
+          {bases.length > 0 && !hasView(direction) && <p className="banner banner-warn small" role="status">{s.missingView(direction)}</p>}
+        </div>
+        {profile && (
+          <div className="inspector-section">
+            <h2>{s.inspectorRoutes}</h2>
+            <RouteBadges profile={profile} />
           </div>
-          {profile && <RouteBadges profile={profile} />}
-          {!hasView(direction) && <p className="small error">{s.missingView(direction)}</p>}
-        </section>
-      )}
-      <nav className="row anim-tabs" aria-label={s.title}>
-        {(
-          [
-            ["preset", s.tabs.preset],
-            ["text", s.tabs.text],
-            ["skeleton", s.tabs.skeleton],
-            ["views", s.tabs.views],
-            ["clips", s.tabs.clips],
-            ["states", s.tabs.states],
-            ["objects", s.tabs.objects],
-            ["temporal", s.tabs.temporal],
-            ["library", s.tabs.library],
-          ] as [Tab, string][]
-        ).map(([key, label]) => (
-          <button key={key} type="button" className={tab === key ? "" : "secondary"} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      {message && <p className="small">{message}</p>}
-      {base && approved && basePayload && profile && (
-        <>
-          {tab === "preset" && <PresetTab projectId={projectId} profile={profile} baseRevisionId={approved.id} direction={direction} hasView={hasView} run={run} />}
-          {tab === "text" && (
-            <TextTab
-              key={approved.id}
-              projectId={projectId}
-              profile={profile}
-              baseRevisionId={approved.id}
-              direction={direction}
-              run={run}
-              recommendation={recommendProcessing({ payload: basePayload, technicalReport: approved.technicalReport })}
-            />
-          )}
-          {tab === "skeleton" && (
-            <SkeletonTab
-              key={`${approved.id}:${direction}:${editorPreset ?? ""}`}
-              projectId={projectId}
-              profile={profile}
-              base={base}
-              approved={approved}
-              direction={direction}
-              projection={data.projection as ProjectionKind}
-              motions={data.motions}
-              presetKey={editorPreset}
-              run={run}
-              onChanged={refresh}
-            />
-          )}
-          {tab === "views" && (
-            <section>
-              <h2>{s.viewsHeading}</h2>
-              <ViewsGrid
-                projectId={projectId}
-                base={base}
-                approved={approved}
-                projection={data.projection}
-                worldToView={data.orientation.worldToView}
-                rotationLabel={"label" in (profile.routes.rotation ?? {}) ? text((profile.routes.rotation as { label: TextValue }).label) : null}
-                onGenerate={async (views, asymmetries) => {
-                  for (const view of views) {
-                    await run({ operation: "rotate_views", providerProfileId: profile.id, baseRevisionId: approved.id, view, asymmetries }).catch(() => undefined);
-                  }
-                }}
-                onChanged={refresh}
-              />
-            </section>
-          )}
-          {tab === "clips" && <ClipsTab projectId={projectId} base={base} clips={data.clips} onChanged={refresh} />}
-        </>
-      )}
-      {profile && tab === "states" && <StatesPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
-      {profile && tab === "objects" && <ObjectsPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
-      {profile && tab === "temporal" && <TemporalPanel projectId={projectId} data={data} profile={profile} run={run} onChanged={refresh} />}
-      {tab === "library" && <LibraryPanel projectId={projectId} data={data} onChanged={refresh} />}
-      <JobsList jobs={data.jobs} />
-    </>
+        )}
+        <JobsList jobs={data.jobs} />
+      </aside>
+    </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Clipes
+// ---------------------------------------------------------------------------
 
 function RouteBadges({ profile }: { profile: ProfileInfo }) {
   const s = useMessages(animationMessages).studio;
@@ -675,9 +697,9 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
   return (
     <section>
       <h2>{t.heading(base.asset.name)}</h2>
-      {all.length === 0 && <p className="small muted">{t.none}</p>}
-      <div className="grid2">
-        <ul className="list small">
+      {all.length === 0 && <p className="empty-state small">{t.none}</p>}
+      <div className="clips-layout">
+        <ul className="list small clips-list">
           {all.map(({ asset, revision }) => {
             const clip = revision.payload as ClipPayload;
             const report = revision.technicalReport as { routeLabel?: TextValue; operation?: string; warnings?: TextValue[]; processing?: SpriteProcessing } | null;
@@ -695,13 +717,13 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
           })}
         </ul>
         {current && (
-          <div>
+          <div className="clips-stage">
             <ClipPlayer key={current.revision.id} projectId={projectId} revision={current.revision} onSaved={(id) => (setSelected(id), onChanged())} />
             {current.revision.files.some((f) => f.role === "raw") && (
               <ClipReview key={`review-${current.revision.id}`} projectId={projectId} revision={current.revision} onChanged={(id, text) => (setSelected(id), setNotice(text), onChanged())} />
             )}
-            {notice && <p className="small" role="status">{notice}</p>}
-            <div className="row" style={{ marginTop: 8 }}>
+            {notice && <p className="banner banner-ok small" role="status">{notice}</p>}
+            <div className="row review-actions">
               {current.revision.status !== "approved" && (
                 <button
                   type="button"
@@ -737,7 +759,7 @@ function ClipsTab({ projectId, base, clips, onChanged }: { projectId: string; ba
               )}
             </div>
             {((current.revision.technicalReport as { warnings?: TextValue[] } | null)?.warnings ?? []).map((w, i) => (
-              <p key={i} className="small error">
+              <p key={i} className="banner banner-warn small">
                 {text(w)}
               </p>
             ))}
@@ -756,7 +778,7 @@ function JobsList({ jobs }: { jobs: Overview["jobs"] }) {
   const locale = useLocale();
   if (jobs.length === 0) return null;
   return (
-    <section>
+    <section className="inspector-section">
       <h2>{s.jobsHeading}</h2>
       <ul className="list small">
         {jobs.map((j) => (

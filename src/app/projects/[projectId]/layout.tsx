@@ -16,7 +16,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
     throw error;
   }
   return (
-    <div className={styles.layout}>
+    <div className={`project-shell ${styles.layout}`}>
       <ProjectSidebar projectId={project.id} name={project.name} />
       <main id="studio-content" tabIndex={-1} className={styles.content}>
         {children}

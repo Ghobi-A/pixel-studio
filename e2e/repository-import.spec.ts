@@ -28,7 +28,7 @@ test("imports a local sheet, inspects an animation frame and reuses it as a base
     await page.getByRole("button", { name: "Import selected (1)", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Imported characters" })).toBeVisible();
     await page.getByRole("button", { name: "frame-1", exact: true }).click();
-    const canvas = page.locator(".anim-player canvas");
+    const canvas = page.locator(".anim-player .anim-stage canvas");
     await expect.poll(() => canvas.evaluate((element) =>
       Array.from((element as HTMLCanvasElement).getContext("2d")!.getImageData(2, 2, 1, 1).data),
     )).toEqual([40, 200, 60, 255]);

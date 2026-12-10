@@ -55,7 +55,7 @@ export function RepositoryGallery({ projectId, data, onChanged }: { projectId: s
 
   return <section>
     <h2>{t.gallery}</h2>
-    <div className="row">
+    <div className="row repo-gallery-filters">
       <label>{t.search}<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <label>{t.filter}<select value={tag} onChange={(event) => setTag(event.target.value)}>
         <option value="">{t.allTags}</option>
@@ -63,12 +63,12 @@ export function RepositoryGallery({ projectId, data, onChanged }: { projectId: s
       </select></label>
     </div>
     {current && <Tags key={current.asset.id} projectId={projectId} assetId={current.asset.id} initial={data.tags[current.asset.id] ?? []} onSaved={onChanged} />}
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(135px, 1fr))", gap: 8 }}>
-      {shown.map(({ asset, image }) => <button key={asset.id} type="button" className="secondary" aria-pressed={current?.asset.id === asset.id}
+    <div className="repo-gallery">
+      {shown.map(({ asset, image }) => <button key={asset.id} type="button" className="secondary repo-tile" aria-pressed={current?.asset.id === asset.id}
         onClick={() => { setChosen(asset.id); setAnimation(""); setMessage(""); }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="pixel bg-checker" src={mediaUrl(projectId, image.id)} alt="" loading="lazy" style={{ width: "100%", height: 72, objectFit: "contain" }} />
-        {asset.name}
+        <img className="pixel bg-checker" src={mediaUrl(projectId, image.id)} alt="" loading="lazy" />
+        <span>{asset.name}</span>
       </button>)}
     </div>
     {clip && <>
@@ -77,6 +77,6 @@ export function RepositoryGallery({ projectId, data, onChanged }: { projectId: s
       </select></label>
       <ClipPlayer key={clip.id} projectId={projectId} revision={clip} onSaved={onChanged} onReference={reference} referenceBusy={busy} />
     </>}
-    <p role="status">{message}</p>
+    <p className="banner small status-line" role="status">{message}</p>
   </section>;
 }

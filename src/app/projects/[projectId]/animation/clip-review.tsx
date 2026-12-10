@@ -203,9 +203,9 @@ export function ClipReview({ projectId, revision, onChanged }: { projectId: stri
   const modeName = (mode: string | null | undefined) => (mode ? (pm.modes as Record<string, string>)[mode] ?? mode : "");
   const grid = data.grid;
   return (
-    <section className="clip-review" aria-label={t.heading}>
+    <section className="clip-review" aria-label={t.heading} aria-busy={busy}>
       <h3>{t.heading}</h3>
-      <div className="row small">
+      <div className="row small review-toolbar">
         <label>
           {t.zoom}
           <select aria-label={t.zoom} value={zoom} onChange={(e) => setZoom(Number(e.target.value))}>
@@ -311,23 +311,25 @@ export function ClipReview({ projectId, revision, onChanged }: { projectId: stri
         <>
           <h4>{t.warnings}</h4>
           {data.warnings.map((w, i) => (
-            <p key={i} className="small error">
+            <p key={i} className="banner banner-warn small">
               {text(w)}
             </p>
           ))}
         </>
       )}
 
+      <div className="review-columns">
+      <div className="review-block">
       <h4>{t.reprocess}</h4>
       <p className="small muted">{t.noProviderCall}</p>
       {!data.reprocessable.ok ? (
-        <p className="small error">
+        <p className="banner banner-error small">
           {t.notReprocessable} {text((data.reprocessable as { reason: TextValue }).reason)}
         </p>
       ) : (
         <>
           <ProcessingFields value={processing} onChange={setProcessing} recommendation={data.recommendation} />
-          <div className="row small">
+          <div className="row small review-offset">
             <span>
               {t.frameOffset} · {selectedFrame.frameId}
             </span>
@@ -361,12 +363,15 @@ export function ClipReview({ projectId, revision, onChanged }: { projectId: stri
           </div>
         </>
       )}
-      {message && <p className="small">{message}</p>}
+      {busy && <p className="small muted progress-pending" role="status">{t.loading}</p>}
+      {message && <p className="banner small" role="status">{message}</p>}
+      </div>
 
+      <div className="review-block">
       <h4>{t.history}</h4>
-      <ol className="small list">
+      <ol className="small list review-history">
         {data.history.map((h) => (
-          <li key={h.revisionId}>
+          <li key={h.revisionId} aria-current={h.revisionId === revision.id ? "true" : undefined}>
             {t.historyEntry(h.number, h.operation, modeName(h.mode))} · {h.status}
             {h.revisionId === revision.id ? ` · ${t.current}` : (
               <>
@@ -399,6 +404,8 @@ export function ClipReview({ projectId, revision, onChanged }: { projectId: stri
           ))}
         </ol>
       </details>
+      </div>
+      </div>
     </section>
   );
 }

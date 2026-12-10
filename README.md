@@ -522,6 +522,7 @@ The table lists where each feature area has behavioral checks. A server or pipel
 
 | Feature area | Automated checks |
 | --- | --- |
+| **Studio shell, dashboard and themes** | [Dashboard, dark/light theme persistence, collapsible sidebar, asset browser search and filters, and playback transport in Chromium](e2e/studio-shell.spec.ts); [asset grouping, thumbnails and dashboard artwork](src/app/client/asset-browser.test.ts); [status bar and theme parsing](src/app/status-bar.test.tsx). |
 | **Projects, onboarding and style** | [Browser onboarding](e2e/studio.spec.ts), [versioned style](src/server/catalog/style.test.ts) and [strict/guided palettes on generated art](src/server/jobs/generation.test.ts). |
 | **Native Windows startup and catalog** | [Python bridge and migration checksums](src/server/platform.test.ts), [shell-free Codex launch](src/server/providers/codex-cli.test.ts), and [simulated generation through the web app](e2e/studio.spec.ts). |
 | **Worker recovery** | [Lease-aware staging cleanup, retry timing, cancellation and heartbeat state](src/server/jobs/runner.test.ts). |

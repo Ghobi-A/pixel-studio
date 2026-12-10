@@ -84,7 +84,7 @@
 }
 
 .status[data-ready="true"]::before {
-  background: #218453;
+  background: var(--ok);
 }
 
 .disclosure,
