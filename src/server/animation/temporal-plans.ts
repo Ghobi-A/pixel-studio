@@ -549,6 +549,12 @@ export const CorrectFramePlanInput = z.strictObject({
   mode: z.enum(["native-mask", "candidate-composite"]),
   /** Vizinhos de contexto; padrão: anterior e seguinte. */
   contextFrameIds: z.array(Id).max(2).optional(),
+  /**
+   * Envia também a vista da base (referência autoritativa do personagem) na
+   * rota "candidato editado + recorte local", quando a rota aceita mais uma
+   * referência. Padrão: sim.
+   */
+  useCharacterReference: z.boolean().default(true),
 });
 export type CorrectFramePlanInput = z.input<typeof CorrectFramePlanInput>;
 
@@ -604,12 +610,26 @@ export function buildCorrectFramePlan(studio: Studio, projectId: string, raw: Co
     if (width !== cell[0] || height !== cell[1]) throw new DomainFailure("validation_failed", tx(`A máscara tem ${width}×${height}; a célula do clipe é ${cell.join("×")}`, `The mask is ${width}×${height}; the clip cell is ${cell.join("×")}`));
     sources.push({ ordinal: sources.length, revisionId: clip.revision.id, fileId: maskUpload.id, sha256: maskUpload.normalizedSha256 ?? maskUpload.sha256, role: "edit_mask" });
   }
-  const sheet = route.strategy === "reference_sheet" ? temporalSheet(e, "correct_frame", [input.frameId], cell, 2 + context.length) : undefined;
+  // Referência autoritativa: a vista aprovada da base na direção do clipe (só na rota com folha de referências).
+  let reference: PlanSource | null = null;
+  const lim = e.adapter.limits?.("correct_frame");
+  const roomForReference = lim?.maxReferences === undefined || 3 + context.length <= lim.maxReferences;
+  if (route.strategy === "reference_sheet" && input.useCharacterReference && roomForReference) {
+    const baseRevisionId = (clip.revision.technicalReport as { baseRevisionId?: unknown } | null)?.baseRevisionId;
+    if (typeof baseRevisionId === "string") {
+      const base = loadBase(studio.db, projectId, baseRevisionId, { approved: false });
+      const view = base.payload.views.find((v) => v.direction === clip.payload.direction) ?? base.payload.views[0];
+      const file = view ? base.revision.files.find((f) => f.fileKey === view.fileId) : undefined;
+      if (view && file) reference = { ordinal: sources.length, revisionId: base.revision.id, fileId: view.fileId, sha256: file.sha256, role: "base" };
+    }
+  }
+  if (reference) sources.push(reference);
+  const sheet = route.strategy === "reference_sheet" ? temporalSheet(e, "correct_frame", [input.frameId], cell, 2 + context.length + (reference ? 1 : 0)) : undefined;
   const fullMask = !maskUpload;
   const compiled =
     input.mode === "native-mask"
       ? `${input.instruction}. Pixel art coerente com o restante do quadro.`
-      : compileCorrectionPrompt({ lang: e.language, instruction: input.instruction, markColor: correctionMarkColor(e, sheet?.backgroundKey ?? null), fullMask, neighbors: context.length, style: e.style, backgroundKey: sheet?.backgroundKey ?? null });
+      : compileCorrectionPrompt({ lang: e.language, instruction: input.instruction, markColor: correctionMarkColor(e, sheet?.backgroundKey ?? null), fullMask, neighbors: context.length, reference: reference !== null, style: e.style, backgroundKey: sheet?.backgroundKey ?? null });
   const plan: GenerationPlan = {
     ...envelopeT(e, "correct-frame", route),
     operation: "correct_frame",

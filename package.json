@@ -56,12 +56,15 @@
     "check": "npm run typecheck && npm run lint && npm run test:coverage && npm run test:python:coverage && npm run test:e2e",
     "dev:web": "next dev --hostname 127.0.0.1",
     "worker": "tsx src/worker/main.ts",
+    "mcp": "tsx src/mcp/main.ts",
+    "mcp:http": "tsx src/mcp/main.ts --http",
     "db:migrate": "tsx scripts/migrate.ts",
     "python:setup": "cd python && uv sync",
     "test:python": "cd python && uv run --locked pytest -q",
     "test:python:coverage": "cd python && uv run --locked coverage run -m pytest -q && uv run --locked coverage html -d ../coverage/python && uv run --locked coverage report"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",

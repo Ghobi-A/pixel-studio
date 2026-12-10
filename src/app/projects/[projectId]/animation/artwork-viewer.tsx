@@ -6,7 +6,7 @@ import { frameAt } from "@/domain/animation/timeline";
 import type { inspectClip } from "@/server/animation/reprocess";
 import type { AssetView, RevisionView } from "@/server/catalog/catalog";
 import { apiFetch } from "@/app/client/api";
-import { encodeGif } from "@/app/client/gif";
+import { encodeGif } from "@/lib/media/gif";
 import { type GenerationPrompt } from "@/app/client/generation-gallery";
 import { alphaBounds, clampZoom, downloadName, fitZoom, frameStartMs, stepZoom, type Vec, zoomAround } from "@/app/client/viewer-math";
 import { useLocale, useMessages, useText } from "@/i18n/client";

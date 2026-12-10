@@ -124,7 +124,10 @@ export function compileOutfitPrompt(o: { lang: Lang; subject: string; frames: nu
 }
 
 /** Correção de um quadro: alvo, guia com a região pintada e vizinhos só como contexto. */
-export function compileCorrectionPrompt(o: { lang: Lang; instruction: string; markColor: string; fullMask: boolean; neighbors: number; style: StylePayload; backgroundKey: string | null }): string {
+export function compileCorrectionPrompt(o: { lang: Lang; instruction: string; markColor: string; fullMask: boolean; neighbors: number; reference?: boolean; style: StylePayload; backgroundKey: string | null }): string {
+  const refIndex = 3 + o.neighbors;
+  const referenceEn = o.reference ? ` Image ${refIndex} is the authoritative character reference: keep the same identity, outfit, proportions, palette and weapon shape; do not copy its pose.` : "";
+  const referencePt = o.reference ? ` A imagem ${refIndex} é a referência autoritativa do personagem: mantenha a mesma identidade, roupa, proporções, paleta e forma da arma; não copie a pose.` : "";
   const mark = colorName(o.markColor, o.lang);
   const neighborsEn = o.neighbors ? ` Image${o.neighbors > 1 ? "s 3 and 4 are" : " 3 is"} the neighboring frame${o.neighbors > 1 ? "s" : ""} of the animation, for context only: do not copy them.` : "";
   const neighborsPt = o.neighbors ? ` A${o.neighbors > 1 ? "s imagens 3 e 4 são os quadros vizinhos" : " imagem 3 é o quadro vizinho"} da animação, só como contexto: não os copie.` : "";
@@ -132,14 +135,14 @@ export function compileCorrectionPrompt(o: { lang: Lang; instruction: string; ma
     return [
       "Edit image 1, one pixel art animation frame.",
       o.fullMask ? `Image 2 is fully painted ${mark}: redraw the whole frame following this instruction: ${o.instruction}.` : `Image 2 is the same frame with the region to change painted flat ${mark}. Change only that region: ${o.instruction}.`,
-      `${neighborsEn} Everything outside the region stays identical to image 1: same framing, size, pixel grid, colors and ${lightPhrase(o.style, "en")}.`,
+      `${neighborsEn}${referenceEn} Everything outside the region stays identical to image 1: same framing, size, pixel grid, colors and ${lightPhrase(o.style, "en")}.`,
       `Return the full frame, with no ${mark} left. ${background(o.backgroundKey, "en")} No frame and no text.`,
     ].join(" ");
   }
   return [
     "Edite a imagem 1, um quadro de animação em pixel art.",
     o.fullMask ? `A imagem 2 está toda pintada de ${mark}: redesenhe o quadro inteiro seguindo esta instrução: ${o.instruction}.` : `A imagem 2 é o mesmo quadro com a região a mudar pintada de ${mark} chapado. Mude só essa região: ${o.instruction}.`,
-    `${neighborsPt} Tudo fora da região fica idêntico à imagem 1: mesmo enquadramento, tamanho, grade de pixels, cores e ${lightPhrase(o.style, "pt-BR")}.`,
+    `${neighborsPt}${referencePt} Tudo fora da região fica idêntico à imagem 1: mesmo enquadramento, tamanho, grade de pixels, cores e ${lightPhrase(o.style, "pt-BR")}.`,
     `Devolva o quadro inteiro, sem sobrar ${mark}. ${background(o.backgroundKey, "pt-BR")} Sem moldura e sem texto.`,
   ].join(" ");
 }

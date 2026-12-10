@@ -15,6 +15,7 @@ import { studioMessages } from "@/i18n/messages/studio";
 import { commonMessages, labelOf } from "@/i18n/messages/common";
 import { ClipPlayer } from "./clip-player";
 import { ClipReview } from "./clip-review";
+import { FrameToolsPanel } from "./frame-tools-panel";
 import { ArtworkViewer } from "./artwork-viewer";
 import { GenerationGallery } from "./generation-gallery";
 import { jobOutputs, promptForRevision } from "@/app/client/generation-gallery";
@@ -748,6 +749,7 @@ function ClipsTab({ projectId, base, clips, onChanged, onOpen }: { projectId: st
               {vm.openViewer}
             </button>
             <ClipPlayer key={current.revision.id} projectId={projectId} revision={current.revision} onSaved={(id) => (setSelected(id), onChanged())} />
+            <FrameToolsPanel key={`frames-${current.revision.id}`} projectId={projectId} revision={current.revision} onSaved={(id) => (setSelected(id), onChanged())} />
             {current.revision.files.some((f) => f.role === "raw") && (
               <ClipReview key={`review-${current.revision.id}`} projectId={projectId} revision={current.revision} onChanged={(id, text) => (setSelected(id), setNotice(text), onChanged())} />
             )}

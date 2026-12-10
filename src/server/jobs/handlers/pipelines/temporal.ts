@@ -820,7 +820,10 @@ export const correctFramePipeline: OperationPipeline = {
       const one = await composeLayouts(env, p, [layout], p.params.logicalSize, path.join(dir, `n${i}`), { columns: 1, rows: 1, scale: guideScale(p.params.logicalSize), flattenOnto: sheet.backgroundKey });
       neighbors.push({ role: "composition", mime: "image/png", bytes: await bytesOf(env, one.sheetSha!) });
     }
-    return [{ role: "source", mime: "image/png", bytes: await read(byRole("context").absolutePath) }, { role: "guide", mime: "image/png", bytes: await read(byRole("guide").absolutePath) }, ...neighbors];
+    // Authoritative character reference (a base view), when the plan pinned one.
+    const reference = p.sources.find((s) => s.role === "base");
+    const extra = reference ? [{ role: "base" as const, mime: "image/png", bytes: await bytesOf(env, reference.sha256) }] : [];
+    return [{ role: "source", mime: "image/png", bytes: await read(byRole("context").absolutePath) }, { role: "guide", mime: "image/png", bytes: await read(byRole("guide").absolutePath) }, ...neighbors, ...extra];
   },
   async process(env, plan, sha256, dir) {
     const p = plan as Plan<"correct_frame">;
