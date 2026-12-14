@@ -18,7 +18,7 @@ import { exportFilePath, getExport, requestExport } from "../export/exports";
 import { importPortablePackage } from "../export/import";
 import { runLocal } from "../library/local";
 import { saveProfile } from "../providers/profiles";
-import { ingestUpload } from "../services";
+import { ingestUpload, jobRawOutput, jobRawOutputs } from "../services";
 import { makeTestStudio, type TestStudio } from "../testing";
 import { buildRotateViewsPlan } from "./plans";
 import { runAnimation, runAnimationChecked } from "./service";
@@ -418,6 +418,45 @@ describe.skipIf(!existsSync(PYTHON))("estados e edição temporal (cartão S3)",
     expect(new Set(keys).size).toBe(keys.length);
     expect(frameShas(twice).contact).toBe(frameShas(once).contact);
     expect(frameShas(twice).advance).not.toBe(frameShas(once).advance);
+  });
+
+  it("regression: segment edits queued together on one clip all publish and stay retrievable", async () => {
+    const { project, clip } = await setup();
+    // Three segments of the same approved clip submitted before any runs (the
+    // multi-segment outfit workflow); every one must publish with unique file slots.
+    const runs = [["windup"], ["advance", "contact"], ["recover"]].map((frameIds, i) =>
+      runAnimation(studio, project.id, { plan: { operation: "edit_animation", providerProfileId: "simulated", clipRevisionId: clip.id, frameIds, description: `segmento ${i}` } }),
+    );
+    await runAll();
+    const before = frameShas(clip);
+    runs.forEach((run, i) => {
+      const revision = resultOf(project.id, run.job.id);
+      const keys = revision.files.map((f) => `${f.role}:${f.idx}`);
+      expect(new Set(keys).size).toBe(keys.length);
+      const after = frameShas(getRevision(studio.db, project.id, revision.id));
+      const edited = [["windup"], ["advance", "contact"], ["recover"]][i]!;
+      for (const id of Object.keys(before)) expect(after[id] === before[id]).toBe(!edited.includes(id));
+      expect(jobRawOutputs(studio, project.id, run.job.id).outputs.length).toBeGreaterThan(0);
+    });
+  });
+
+  it("a publish failure keeps the paid generation: raw outputs stay listed and readable", async () => {
+    const { project, clip } = await setup();
+    const run = runAnimation(studio, project.id, { plan: { operation: "edit_animation", providerProfileId: "simulated", clipRevisionId: clip.id, frameIds: ["contact"], description: "falha ao publicar" } });
+    // Force the publish transaction to fail after generation: the target asset is archived.
+    studio.db.run("UPDATE assets SET archived_at = :now WHERE id = :id", { now: new Date().toISOString(), id: clip.assetId });
+    await runAll();
+    const job = studio.queue.get(run.job.id)!;
+    expect(job.state).toBe("failed");
+    const raw = jobRawOutputs(studio, project.id, run.job.id);
+    expect(raw.state).toBe("failed");
+    expect(raw.outputs.length).toBeGreaterThan(0);
+    for (const output of raw.outputs) {
+      expect(await studio.blobs.exists(output.sha256)).toBe(true);
+      expect((await studio.blobs.read(output.sha256)).length).toBeGreaterThan(0);
+      expect(jobRawOutput(studio, project.id, run.job.id, output.index).sha256).toBe(output.sha256);
+    }
+    expect(() => jobRawOutput(studio, project.id, run.job.id, raw.outputs.length)).toThrow(/does not exist|não existe/);
   });
 
   it("nextFileIdx continues after the highest kept idx of the role, not the kept count", () => {

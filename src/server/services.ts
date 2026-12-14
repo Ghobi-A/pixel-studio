@@ -347,6 +347,30 @@ export function jobOutput(studio: Studio, projectId: string, jobId: string, inde
   return { ...output, result };
 }
 
+/**
+ * Raw provider outputs a generation job received, in any job state. They are
+ * stored (job_part_results) before processing and publishing, so a publish
+ * failure never discards a paid generation: they stay listable and readable here.
+ */
+export function jobRawOutputs(studio: Studio, projectId: string, jobId: string) {
+  const job = studio.queue.getForProject(projectId, jobId);
+  const rows = studio.db.all<{ part_key: string; idx: number; blob_sha256: string; mime: string }>(
+    "SELECT part_key, idx, blob_sha256, mime FROM job_part_results WHERE job_id = :job ORDER BY part_key, idx",
+    { job: job.id },
+  );
+  return {
+    jobId: job.id,
+    state: job.state,
+    outputs: rows.map((r, index) => ({ index, partKey: r.part_key, idx: r.idx, sha256: r.blob_sha256, mime: r.mime })),
+  };
+}
+
+export function jobRawOutput(studio: Studio, projectId: string, jobId: string, index: number) {
+  const output = jobRawOutputs(studio, projectId, jobId).outputs[index];
+  if (!output) throw new DomainFailure("not_found", tx(`Saída bruta ${index} não existe neste job`, `Raw output ${index} does not exist in this job`));
+  return output;
+}
+
 export function submitJob(studio: Studio, projectId: string, input: z.infer<typeof SubmitJobInput>, idempotencyKey: string) {
   getProject(studio.db, projectId);
   if (input.kind === "generation") {
