@@ -274,6 +274,16 @@ function fileRef(db: HandlerContext["db"], f: { fileKey: string; role: string; i
   return { fileKey: f.fileKey, role: f.role, idx: f.idx, blob: mustBlob(db, f.sha256) };
 }
 
+/**
+ * First free `idx` for `role` after the kept files. Kept files keep their
+ * original idx, which can be sparse after an earlier edit, so counting them
+ * (`kept.length`) collides with UNIQUE(revision_id, role, idx) whenever the
+ * edited frames are not the clip's last ones.
+ */
+export function nextFileIdx(kept: readonly { role: string; idx: number }[], role: string): number {
+  return kept.reduce((top, f) => (f.role === role ? Math.max(top, f.idx + 1) : top), 0);
+}
+
 /** Sufixo estável por job para chaves de arquivo novas (sem colidir com as da revisão de origem). */
 function suffix(ctx: HandlerContext): string {
   return ctx.job.id.replace(/[^A-Za-z0-9]/g, "").slice(-6);
@@ -338,7 +348,7 @@ export const statePipeline: OperationPipeline = {
     };
     const files = [
       ...kept.map((k) => fileRef(ctx.db, k.file)),
-      ...fresh.map((f, i) => ({ fileKey: views.find((v) => v.direction === f.direction)!.fileId, role: "view", idx: kept.length + i, blob: mustBlob(ctx.db, f.sha256) })),
+      ...fresh.map((f, i) => ({ fileKey: views.find((v) => v.direction === f.direction)!.fileId, role: "view", idx: nextFileIdx(kept.map((k) => k.file), "view") + i, blob: mustBlob(ctx.db, f.sha256) })),
       ...rawFiles(ctx, part),
     ];
     const sourceDirections = source.payload.views.map((v) => v.direction);
@@ -564,7 +574,7 @@ export const interpolationPipeline: OperationPipeline = {
         jobAttemptId: ctx.attempt.id,
         predecessorId: clip.revision.id,
         payload,
-        files: [...kept.map((f) => fileRef(ctx.db, f)), ...inserted.map((f, i) => ({ fileKey: f.layers[0]!.fileId, role: "frame", idx: kept.length + i, blob: mustBlob(ctx.db, frames[i]!.sha256) })), ...rawFiles(ctx, part, `raw-${sfx}`)],
+        files: [...kept.map((f) => fileRef(ctx.db, f)), ...inserted.map((f, i) => ({ fileKey: f.layers[0]!.fileId, role: "frame", idx: nextFileIdx(kept, "frame") + i, blob: mustBlob(ctx.db, frames[i]!.sha256) })), ...rawFiles(ctx, part, `raw-${sfx}`)],
         edges: [{ toRevisionId: clip.revision.id, role: "source", ordinal: 0, runtime: false }],
         technicalReport: {
           ...report,
@@ -681,7 +691,7 @@ export const editAnimationPipeline: OperationPipeline = {
       jobAttemptId: ctx.attempt.id,
       predecessorId: clip.revision.id,
       payload,
-      files: [...kept.map((f) => fileRef(ctx.db, f)), ...frames.map((f, i) => ({ fileKey: `edit-${f.frameId}-${sfx}`, role: "frame", idx: kept.length + i, blob: mustBlob(ctx.db, f.sha256) })), ...rawFiles(ctx, part, `raw-${sfx}`)],
+      files: [...kept.map((f) => fileRef(ctx.db, f)), ...frames.map((f, i) => ({ fileKey: `edit-${f.frameId}-${sfx}`, role: "frame", idx: nextFileIdx(kept, "frame") + i, blob: mustBlob(ctx.db, f.sha256) })), ...rawFiles(ctx, part, `raw-${sfx}`)],
       edges: [{ toRevisionId: clip.revision.id, role: "source", ordinal: 0, runtime: false }],
       technicalReport: {
         operation: "edit_animation",
@@ -892,7 +902,7 @@ export const correctFramePipeline: OperationPipeline = {
       payload,
       files: [
         ...kept.map((f) => fileRef(ctx.db, f)),
-        { fileKey: fileId, role: "corrected", idx: 0, blob: mustBlob(ctx.db, row.processed.normalizedSha256) },
+        { fileKey: fileId, role: "corrected", idx: nextFileIdx(kept, "corrected"), blob: mustBlob(ctx.db, row.processed.normalizedSha256) },
         { fileKey: `fix-candidate-${sfx}`, role: "candidate", idx: 0, blob: mustBlob(ctx.db, row.processed.candidateSha256!) },
         { fileKey: `fix-mask-${sfx}`, role: "mask", idx: 0, blob: mustBlob(ctx.db, details.maskSha256) },
         ...rawFiles(ctx, part, `raw-${sfx}`),

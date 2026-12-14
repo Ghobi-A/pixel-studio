@@ -24,6 +24,7 @@ import { buildRotateViewsPlan } from "./plans";
 import { runAnimation, runAnimationChecked } from "./service";
 import { buildAnimateObjectPlan, buildCorrectFramePlan, buildCreateStatePlan, buildInterpolatePlan, buildTransferOutfitPlan } from "./temporal-plans";
 import { createObjectFromImage, selectViews, stateMatrix } from "./temporal-service";
+import { nextFileIdx } from "../jobs/handlers/pipelines/temporal";
 
 const PYTHON = loadConfig().python;
 const READER = path.join(process.cwd(), "consumers", "portable_reader", "read_portable.py");
@@ -400,6 +401,30 @@ describe.skipIf(!existsSync(PYTHON))("estados e edição temporal (cartão S3)",
     expect(report.affected.events.map((e) => e.eventId)).toEqual(["impact"]);
     expect(new Set(report.affected.overlays.map((o) => o.revisionId))).toEqual(new Set([revisionMap["chainmail-v1"]]));
     expect(report.affected.overlays.map((o) => `${o.partId}:${o.frameId}`).sort()).toEqual(["sleeve_near:advance", "sleeve_near:contact", "torso:advance", "torso:contact"]);
+  });
+
+  it("regression: editing a segment that is not the clip's tail publishes (no UNIQUE(revision_id, role, idx) clash)", async () => {
+    const { project, clip } = await setup();
+    // First edit leaves sparse frame idx (atlas 0, edits 1..2); a second edit of an
+    // earlier frame used to reuse idx kept.length and collide with a kept file.
+    const first = runAnimation(studio, project.id, { plan: { operation: "edit_animation", providerProfileId: "simulated", clipRevisionId: clip.id, frameIds: ["advance", "contact"], description: "primeira passada" } });
+    await runAll();
+    const once = resultOf(project.id, first.job.id);
+    approve(project.id, once.id);
+    const second = runAnimation(studio, project.id, { plan: { operation: "edit_animation", providerProfileId: "simulated", clipRevisionId: once.id, frameIds: ["advance"], description: "segunda passada" } });
+    await runAll();
+    const twice = resultOf(project.id, second.job.id);
+    const keys = twice.files.map((f) => `${f.role}:${f.idx}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(frameShas(twice).contact).toBe(frameShas(once).contact);
+    expect(frameShas(twice).advance).not.toBe(frameShas(once).advance);
+  });
+
+  it("nextFileIdx continues after the highest kept idx of the role, not the kept count", () => {
+    expect(nextFileIdx([], "frame")).toBe(0);
+    expect(nextFileIdx([{ role: "frame", idx: 0 }, { role: "frame", idx: 2 }], "frame")).toBe(3);
+    expect(nextFileIdx([{ role: "frame", idx: 4 }, { role: "frame", idx: 9 }, { role: "view", idx: 11 }], "frame")).toBe(10);
+    expect(nextFileIdx([{ role: "corrected", idx: 0 }], "corrected")).toBe(1);
   });
 
   it("corrigir só uma região de um quadro: RGBA protegido idêntico, outros quadros com os mesmos hashes; máscara vazia não enfileira", async () => {
