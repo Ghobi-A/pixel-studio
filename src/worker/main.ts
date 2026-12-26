@@ -4,13 +4,16 @@
  * reiniciar retoma pelo banco.
  */
 import { randomUUID } from "node:crypto";
+import { existsSync, rmSync } from "node:fs";
 import os from "node:os";
 import type { WorkerDeps } from "@/server/jobs/context";
 import { JobRunner, reconcileStaging } from "@/server/jobs/runner";
-import { loadDotEnv } from "@/server/config";
+import { loadConfig, loadDotEnv } from "@/server/config";
 import { pythonInfo } from "@/server/python/bridge";
 import { openStudio } from "@/server/studio";
 import { iso } from "@/server/util";
+
+import { lockWindowsWorker, readWorkerStatus, workerStopFile } from "@/server/windows-worker";
 
 function log(message: string, extra?: Record<string, unknown>) {
   const suffix = extra ? ` ${JSON.stringify(extra)}` : "";
@@ -18,8 +21,17 @@ function log(message: string, extra?: Record<string, unknown>) {
 }
 
 loadDotEnv();
-const studio = openStudio();
-const workerId = `worker-${os.hostname()}-${process.pid}-${randomUUID().slice(0, 6)}`;
+const config = loadConfig();
+const windows = process.platform === "win32";
+const lock = windows ? await lockWindowsWorker(config.paths) : null;
+if (windows && (!lock || readWorkerStatus(config.paths).workers.length)) {
+  lock?.close();
+  log("Another worker already owns this Pixel Studio data directory");
+  process.exit(0);
+}
+lock?.unref();
+const studio = openStudio({ config });
+const workerId = windows ? `win-worker-${process.pid}-${randomUUID()}` : `worker-${os.hostname()}-${process.pid}-${randomUUID().slice(0, 6)}`;
 const deps: WorkerDeps = { ...studio, log };
 const runner = new JobRunner(deps, { workerId, heartbeatMs: Math.floor(studio.queue.options.leaseMs / 3) });
 
@@ -46,8 +58,22 @@ const shutdown = (signal: string) => {
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
-await runner.loop(stop.signal);
-clearInterval(beat);
-studio.db.run("DELETE FROM worker_heartbeats WHERE worker_id = :w", { w: workerId });
-studio.db.close();
+const stopFile = windows ? workerStopFile(config.paths, workerId) : undefined;
+const control = stopFile ? setInterval(() => {
+  if (!stop.signal.aborted && existsSync(stopFile)) shutdown("Windows launcher");
+}, 250) : undefined;
+
+try {
+  await runner.loop(stop.signal);
+} finally {
+  clearInterval(control);
+  clearInterval(beat);
+  try {
+    if (stopFile) rmSync(stopFile, { force: true });
+    studio.db.run("DELETE FROM worker_heartbeats WHERE worker_id = :w", { w: workerId });
+  } finally {
+    studio.db.close();
+    lock?.close();
+  }
+}
 log("Worker encerrado");

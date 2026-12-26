@@ -84,7 +84,7 @@ function revisionSummary(projectId: string, r: RevisionView) {
 
 const exportRoot = () => path.resolve(process.env.PIXEL_STUDIO_MCP_EXPORT_ROOT ?? path.join(os.tmpdir(), "pixel-studio-exports"));
 
-export function createMcpServer(studio: Studio): McpServer {
+export function createMcpServer(studio: Studio, wakeWorker?: () => Promise<void>): McpServer {
   const server = new McpServer(
     { name: MCP_SERVER_NAME, version: "0.1.0" },
     {
@@ -264,6 +264,7 @@ export function createMcpServer(studio: Studio): McpServer {
       }
       if (!confirm) needConfirmation("spend provider quota on this generation", { estimate: planned.plan.limits.estimate, destination: planned.destination, route: planned.route });
       const res = await runAnimationChecked(studio, projectId, { plan, variation, allowUnknownCost });
+      if (res.job.state === "queued" || res.job.state === "running") await wakeWorker?.();
       return ok({ job: { jobId: res.job.id, state: res.job.state }, created: res.created, targetAssetId: res.targetAssetId, idempotencyKey: res.idempotencyKey, planDigest: res.digest });
     },
   );
@@ -363,6 +364,7 @@ export function createMcpServer(studio: Studio): McpServer {
     async ({ projectId, revisionIds, profile, idempotencyKey, confirm }) => {
       if (!confirm) needConfirmation(`export ${revisionIds.length} revision(s) as ${profile}`, { revisionIds, profile });
       const res = requestExport(studio, projectId, { revisionIds, profile }, idempotencyKey);
+      if (res.export.state === "pending") await wakeWorker?.();
       return ok({ export: res.export as unknown as Record<string, unknown>, created: res.created });
     },
   );

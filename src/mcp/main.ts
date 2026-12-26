@@ -1,6 +1,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { loadDotEnv } from "@/server/config";
 import { openStudio } from "@/server/studio";
+import { ensureWindowsWorker } from "@/server/windows-worker";
 import { startHttp } from "./http";
 import { createMcpServer } from "./server";
 
@@ -19,8 +20,14 @@ const mode = process.argv.includes("--http") ? "http" : "stdio";
 const studio = openStudio();
 
 if (mode === "stdio") {
-  const server = createMcpServer(studio);
+  const wakeWorker = process.platform === "win32" && process.env.PIXEL_STUDIO_MCP_PROBE !== "1"
+    ? () => ensureWindowsWorker(studio.config.paths).catch((error: unknown) => {
+      console.error("Pixel Studio worker could not start:", error);
+    })
+    : undefined;
+  const server = createMcpServer(studio, wakeWorker);
   await server.connect(new StdioServerTransport());
+  if (studio.db.get("SELECT 1 FROM jobs WHERE state IN ('queued', 'running') LIMIT 1")) void wakeWorker?.();
   console.error(`pixel-studio MCP (stdio) ready · data ${studio.config.paths.dataDir}`);
 } else {
   const token = process.env.PIXEL_STUDIO_MCP_TOKEN ?? "";

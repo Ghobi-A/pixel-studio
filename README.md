@@ -324,6 +324,8 @@ On native Windows, install Node.js 24+, Git, and uv, then run the same installat
 
 In PowerShell, set a different port with `$env:PORT = "3001"; npm run dev`. Check readiness with `Invoke-RestMethod http://127.0.0.1:3001/api/v1/health`. For the optional Codex CLI provider, use `codex` on PATH or configure the full path to `codex.exe`. The standard global npm installation is also supported.
 
+[Windows launcher and background worker](docs/windows-launcher.md) covers the desktop shortcut, Codex Desktop MCP, and optional sign-in startup.
+
 ### Create your first sprite
 
 Create a project. In **Creation**, choose a character or item icon, describe it, and select **Simulated** to try the workflow offline. With a compatible real model, use **Add images** to attach references or reuse project sprites, then set each image's role (such as identity, style, or palette). Review the result in the **Library**, then **Animate** an approved character or **Export** files for your game.
@@ -525,6 +527,7 @@ The table lists where each feature area has behavioral checks. A server or pipel
 | **Studio shell, dashboard and themes** | [Dashboard, dark/light theme persistence, collapsible sidebar, asset browser search and filters, and playback transport in Chromium](e2e/studio-shell.spec.ts); [asset grouping, thumbnails and dashboard artwork](src/app/client/asset-browser.test.ts); [status bar and theme parsing](src/app/status-bar.test.tsx). |
 | **Projects, onboarding and style** | [Browser onboarding](e2e/studio.spec.ts), [versioned style](src/server/catalog/style.test.ts) and [strict/guided palettes on generated art](src/server/jobs/generation.test.ts). |
 | **Native Windows startup and catalog** | [Python bridge and migration checksums](src/server/platform.test.ts), [shell-free Codex launch](src/server/providers/codex-cli.test.ts), and [simulated generation through the web app](e2e/studio.spec.ts). |
+| **Windows launcher** | [MCP, concurrent worker startup, queue status, restart, and graceful shutdown](scripts/windows-launcher.test.mjs). |
 | **Worker recovery** | [Lease-aware staging cleanup, retry timing, cancellation and heartbeat state](src/server/jobs/runner.test.ts). |
 | **Generation and providers** | [Generate, review, export in the browser](e2e/studio.spec.ts), [ordered references](src/server/jobs/generation-references.test.ts), [plan, idempotency and recovery](src/server/regression/routes.test.ts), [provider setup](src/app/settings/provider-settings.test.tsx), [HTTP adapters](src/server/providers/adapters.test.ts) and [Codex CLI](src/server/providers/codex-cli.test.ts). |
 | **Raster post-processing** | [Pipeline outputs](python/tests/test_operations.py) and [upload, process, cache and chain](src/server/jobs/local-process.test.ts). |
