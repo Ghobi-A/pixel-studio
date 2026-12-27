@@ -1,7 +1,7 @@
 import { loadConfig, REPO_ROOT } from "@/server/config";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -195,7 +195,8 @@ describe.skipIf(!existsSync(PYTHON))("ponte Python", () => {
     expect(result.status).toBe("ok");
     if (result.status === "error") return;
     expect(result.outputs[0]).toMatchObject({ role: "normalized", width: 256, height: 64, mime: "image/png" });
-    expect(result.outputs[0]!.absolutePath.startsWith(workDir)).toBe(true);
+    const output = result.outputs[0]!;
+    expect(output.absolutePath).toBe(await realpath(path.join(workDir, output.relPath)));
   });
 
   it("erro estruturado do processador chega como resultado, não como exceção", async () => {
